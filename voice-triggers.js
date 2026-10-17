@@ -58,19 +58,6 @@
       return navigator.mediaDevices.getUserMedia({ audio, video: false });
     }
 
-    if (window.api?.platform !== 'win32') {
-      // Linux/macOS: Chromium has no loopback capture; use a PulseAudio/PipeWire "Monitor of ..." source.
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const monitor = devices.find((d) => d.kind === 'audioinput' && /monitor/i.test(d.label || ''));
-      if (!monitor) {
-        throw new Error('No system audio monitor source found. On Linux use PulseAudio/PipeWire (pavucontrol) or pick an input device.');
-      }
-      return navigator.mediaDevices.getUserMedia({
-        audio: { deviceId: { exact: monitor.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-        video: false
-      });
-    }
-
     // Desktop audio loopback (Windows). Main process answers with audio: 'loopback'.
     const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
     stream.getVideoTracks().forEach((t) => { t.stop(); stream.removeTrack(t); });
@@ -80,6 +67,18 @@
     return stream;
   }
 
+  // Live provider list first; fall back to the shockers saved in config if the provider is unreachable.
+  async function resolveShockers() {
+    try {
+      const live = await window.api.getShockers();
+      if (Array.isArray(live) && live.length) return live;
+    } catch (error) {
+      console.warn('[shockers] live fetch failed, using saved shockers', error?.message || error);
+    }
+    const saved = await window.api.listConfiguredShockers();
+    return Array.isArray(saved) ? saved : [];
+  }
+
   async function fireTrigger(trig, text) {
     const now = Date.now();
     const cooldown = Math.max(0, Number(trig.cooldownMs) || 0);
@@ -87,7 +86,7 @@
     if (now - last < cooldown) return;
     lastFiredAt.set(trig.id, now);
 
-    const allShockers = await window.api.getShockers();
+    const allShockers = await resolveShockers();
     if (!Array.isArray(allShockers) || allShockers.length === 0) return;
     let targets = allShockers;
     if (Array.isArray(trig.targetShockerIds) && trig.targetShockerIds.length > 0) {
@@ -123,7 +122,7 @@
       fired.add(trig.id);
       fireTrigger(trig, text).catch((error) => {
         console.error('[voice] trigger failed', error);
-        setStatus('error', error?.message || 'trigger failed');
+        setStatus('error', `trigger "${trig.phrase}" failed: ${error?.message || 'unknown error'}`);
       });
     }
     if (isFinal) firedThisUtterance.delete(streamId);
@@ -136,8 +135,8 @@
     return rec;
   }
 
-  async function startAppCapture() {
-    const keys = Array.isArray(config.appKeys) ? config.appKeys : [];
+  async function startAppCapture(systemMode = false) {
+    const keys = systemMode ? ['@system'] : (Array.isArray(config.appKeys) ? config.appKeys : []);
     if (!keys.length) throw new Error('Pick at least one application to listen to');
     unsubscribePcm = window.api.onVoicePcm(({ streamId, samples }) => {
       if (!running) return;
@@ -171,6 +170,12 @@
           running = true;
           await startAppCapture();
           setStatus('listening', 'listening to selected applications');
+          return true;
+        }
+        if (config.source === 'loopback' && window.api?.platform === 'linux') {
+          running = true;
+          await startAppCapture(true);
+          setStatus('listening', 'listening (system audio monitor)');
           return true;
         }
         mediaStream = await openStream();

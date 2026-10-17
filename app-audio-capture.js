@@ -9,6 +9,7 @@ const path = require('path');
 const fs = require('fs');
 
 const TARGET_RATE = 16000;
+const SYSTEM_KEY = '@system';
 const RESCAN_MS = 5000;
 const MAX_PIDS_PER_APP = 24;
 
@@ -108,14 +109,15 @@ async function listApps() {
   }
   if (process.platform === 'linux') {
     const apps = await listPulse();
-    const hasPactl = (await run('pactl', ['info'])) != null;
-    return {
-      ok: hasPactl,
-      platform: 'linux',
-      supported: hasPactl,
-      apps,
-      error: hasPactl ? undefined : 'pactl not found: install pulseaudio-utils (works with PipeWire via pipewire-pulse)'
-    };
+    const info = await run('pactl', ['info']);
+    let error;
+    if (info == null) {
+      const installed = (await run('pactl', ['--version'])) != null;
+      error = installed
+        ? 'Cannot reach the PulseAudio/PipeWire sound server (is pulseaudio or pipewire-pulse running?)'
+        : 'pactl not found: install pulseaudio-utils (works with PipeWire via pipewire-pulse)';
+    }
+    return { ok: info != null, platform: 'linux', supported: info != null, apps, error };
   }
   return { ok: false, platform: process.platform, supported: false, apps: [], error: 'Per-app capture is not supported on this OS' };
 }
@@ -173,6 +175,14 @@ class AppAudioCapture {
       return { ok: false, error: 'Process loopback helper missing from this build' };
     }
     if (!['win32', 'linux'].includes(process.platform)) return { ok: false, error: 'Unsupported OS' };
+    if (this.keys.includes(SYSTEM_KEY)) {
+      // Linux whole-system mode: Chromium does not expose PulseAudio monitor sources, so record the
+      // default sink's monitor directly.
+      if (process.platform !== 'linux') return { ok: false, error: 'System capture via helper is Linux-only' };
+      this.spawnStream('pa:system', { app: 'system audio', device: '@DEFAULT_MONITOR@' });
+      this.onStatus({ streams: 1, apps: ['system audio'] });
+      return { ok: true };
+    }
     await this.rescan();
     this.timer = setInterval(() => { this.rescan().catch(() => {}); }, RESCAN_MS);
     return { ok: true };
@@ -195,6 +205,7 @@ class AppAudioCapture {
       if (this.children.has(id)) continue;
       this.spawnStream(id, info);
     }
+    console.debug('[voice] app capture rescan', { keys: this.keys, found: apps.map((a) => a.key), streams: [...this.children.keys()] });
     this.onStatus({ streams: this.children.size, apps: [...new Set([...wanted.values()].map((w) => w.app))] });
   }
 
@@ -205,7 +216,7 @@ class AppAudioCapture {
       convert = makeWinConverter();
     } else {
       child = spawn('parec', [
-        `--monitor-stream=${info.stream}`, '--format=s16le', `--rate=${TARGET_RATE}`, '--channels=1',
+        info.device ? `--device=${info.device}` : `--monitor-stream=${info.stream}`, '--format=s16le', `--rate=${TARGET_RATE}`, '--channels=1',
         '--latency-msec=100', '--client-name=ShockHub', '--stream-name=ShockHub voice capture'
       ], { stdio: ['ignore', 'pipe', 'ignore'] });
       convert = makeS16MonoConverter();
@@ -214,7 +225,8 @@ class AppAudioCapture {
       console.warn('[voice] capture helper failed', { id, error: err?.message });
       this.children.delete(id);
     });
-    child.on('exit', () => { if (this.children.get(id) === child) this.children.delete(id); });
+    child.on('exit', (code) => {
+      console.debug('[voice] capture stream ended', { id, code }); if (this.children.get(id) === child) this.children.delete(id); });
     child.stdout.on('data', (chunk) => {
       // The Windows helper prints a text error instead of PCM if activation fails.
       if (process.platform === 'win32' && chunk.length < 512 && /Failed to start capture/.test(chunk.toString('latin1'))) {
@@ -238,4 +250,4 @@ class AppAudioCapture {
   }
 }
 
-module.exports = { listApps, AppAudioCapture, TARGET_RATE, makeWinConverter, makeS16MonoConverter, parseCsvLine };
+module.exports = { SYSTEM_KEY, listApps, AppAudioCapture, TARGET_RATE, makeWinConverter, makeS16MonoConverter, parseCsvLine };

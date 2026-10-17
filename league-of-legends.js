@@ -34,9 +34,21 @@
     loopTimer = setTimeout(pollLiveData, interval);
   }
 
+  // Live provider list first; fall back to the shockers saved in config if the provider is unreachable.
+  async function resolveShockers() {
+    try {
+      const live = await window.api.getShockers();
+      if (Array.isArray(live) && live.length) return live;
+    } catch (error) {
+      console.warn('[shockers] live fetch failed, using saved shockers', error?.message || error);
+    }
+    const saved = await window.api.listConfiguredShockers();
+    return Array.isArray(saved) ? saved : [];
+  }
+
   async function triggerShock() {
     try {
-      const allShockers = await window.api.getShockers();
+      const allShockers = await resolveShockers();
       if (!Array.isArray(allShockers) || allShockers.length === 0) return;
 
       let targets = allShockers;
