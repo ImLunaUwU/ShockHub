@@ -56,7 +56,8 @@
         type: 'Shock',
         intensity,
         duration,
-        exclusive: true
+        exclusive: true,
+        source: 'league'
       })));
     } catch (error) {
       notifyDebug({

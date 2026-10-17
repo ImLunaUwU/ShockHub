@@ -12,6 +12,7 @@ function ensureLogFile() {
 }
 
 function sanitizeNumber(value) {
+  if (value == null || value === '') return null;
   const num = Number(value);
   return Number.isFinite(num) ? num : null;
 }
@@ -27,8 +28,21 @@ function inferProvider(action) {
   return null;
 }
 
-function normalizeEntry(raw) {
+function normalizeTarget(t) {
   return {
+    shockerId: t?.shockerId ?? null,
+    shockerName: t?.shockerName ?? null,
+    intensity: sanitizeNumber(t?.intensity),
+    ok: t?.ok !== false,
+    error: t?.error ? String(t.error).slice(0, 300) : null
+  };
+}
+
+function normalizeEntry(raw) {
+  const targets = Array.isArray(raw?.targets) && raw.targets.length
+    ? raw.targets.map(normalizeTarget)
+    : null;
+  const entry = {
     timestamp: String(raw?.timestamp || new Date().toISOString()),
     type: String(raw?.type || 'Unknown'),
     shockerId: raw?.shockerId ?? null,
@@ -38,6 +52,22 @@ function normalizeEntry(raw) {
     provider: inferProvider(raw),
     source: String(raw?.source || 'app')
   };
+  if (targets) {
+    entry.targets = targets;
+    entry.targetCount = targets.length;
+    entry.failedCount = targets.filter((t) => !t.ok).length;
+    // Single-target fields kept for older readers / resend of one-shocker entries.
+    if (targets.length === 1) {
+      entry.shockerId = targets[0].shockerId;
+      entry.shockerName = targets[0].shockerName;
+    } else {
+      entry.shockerId = null;
+      entry.shockerName = `${targets.length} shockers`;
+    }
+    const intensities = [...new Set(targets.map((t) => t.intensity))];
+    if (entry.intensity == null && intensities.length === 1) entry.intensity = intensities[0];
+  }
+  return entry;
 }
 
 function readActions() {

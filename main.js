@@ -14,7 +14,7 @@ if (!gotSingleInstanceLock) {
 }
 
 const ShockHubController = require('./shockhub-controller');
-const { getActionLogs, clearActionLogs } = require('./action-logger');
+const { logAction, getActionLogs, clearActionLogs } = require('./action-logger');
 const {
   attachMainConsoleCapture,
   captureRendererConsole,
@@ -399,17 +399,51 @@ ipcMain.handle('shockhub:control', async (_, shocks) => {
     throw new Error('Safety acknowledgment required before control actions.');
   }
 
-  console.debug('[ipc] shockhub:control', { count: Array.isArray(shocks) ? shocks.length : 0 });
-  for (const s of shocks) {
-    await ShockHubController.trigger(
-      s.type,
-      s.id,
-      s.duration ?? 300,
-      {
-        intensity: s.overrideIntensity ? s.intensity : undefined,
-        source: typeof s.source === 'string' ? s.source : undefined
+  const list = Array.isArray(shocks) ? shocks : [];
+  console.debug('[ipc] shockhub:control', { count: list.length });
+
+  // One command targeting several shockers is logged as one grouped entry
+  // (grouped by action/duration/source so mixed batches still log correctly).
+  const groups = new Map();
+  for (const s of list) {
+    const key = `${s.type}|${s.duration ?? 300}|${s.source || ''}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(s);
+  }
+
+  const failures = [];
+  for (const items of groups.values()) {
+    let base = null;
+    const targets = [];
+    for (const s of items) {
+      let resolved = null;
+      try {
+        await ShockHubController.trigger(s.type, s.id, s.duration ?? 300, {
+          intensity: s.overrideIntensity ? s.intensity : undefined,
+          source: typeof s.source === 'string' ? s.source : undefined,
+          skipLog: true,
+          onResolved: (entry) => { resolved = entry; }
+        });
+        targets.push({ shockerId: s.id, shockerName: resolved?.shockerName, intensity: resolved?.intensity, ok: true });
+      } catch (error) {
+        const message = error?.message || String(error);
+        failures.push(message);
+        targets.push({ shockerId: s.id, shockerName: resolved?.shockerName, intensity: resolved?.intensity, ok: false, error: message });
       }
-    );
+      base ||= resolved;
+    }
+    logAction({
+      type: items[0].type,
+      intensity: null,
+      duration: items[0].duration ?? 300,
+      provider: base?.provider || normalizeProvider(cfg.provider),
+      source: base?.source || `${normalizeProvider(cfg.provider)}-controller.trigger`,
+      targets
+    });
+  }
+
+  if (failures.length) {
+    throw new Error(`${failures.length} of ${list.length} failed: ${[...new Set(failures)].join('; ')}`);
   }
   return true;
 });

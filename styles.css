@@ -632,3 +632,8 @@ input[type=range] {
 .voice-app.on { background: rgba(59,130,246,0.15); }
 .voice-app .voice-app-title { opacity: 0.6; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .voice-app.missing { opacity: 0.6; font-style: italic; }
+.log-targets { margin-top: 6px; font-size: 12px; }
+.log-targets summary { cursor: pointer; opacity: 0.8; }
+.log-targets ul { margin: 4px 0 0; padding-left: 18px; list-style: none; }
+.log-targets li { padding: 1px 0; }
+.log-fail { color: #f87171; }

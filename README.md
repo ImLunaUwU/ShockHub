@@ -57,7 +57,7 @@ chips grouped by provider/hub with All / None / Invert. For integrations an empt
 
 ### Logs & Debug
 
-- Action log filtering + export
+- Action log filtering + export; one entry per command (e.g. `Vibrate 20% 1s → 3 shockers (A, B, C)`) with expandable per-shocker results and failures
 - Debug console capture with duplicate compression (`xN`)
 
 ## Where Your Data Lives

@@ -132,7 +132,7 @@ async function trigger(type, shockerId, duration = 300, options = {}) {
     : baseShocker;
   console.debug('[controller] trigger', { provider, type, shockerId, duration, source: options?.source });
 
-  logAction({
+  const logged = {
     type,
     shockerId,
     shockerName: shocker?.name || null,
@@ -142,9 +142,12 @@ async function trigger(type, shockerId, duration = 300, options = {}) {
     source: options?.source
       ? `${provider}-${String(options.source).slice(0, 120)}`
       : `${provider}-controller.trigger`
-  });
+  };
+  // Grouped callers (main shockhub:control) log one entry for the whole command themselves.
+  if (!options?.skipLog) logAction(logged);
+  if (typeof options?.onResolved === 'function') options.onResolved(logged);
 
-  if (!shocker) return;
+  if (!shocker) throw new Error('Unknown shocker (refresh shockers)');
 
   if (provider === 'pishock') {
     await sendPiShockOperation(cfg, shocker, type, duration);
@@ -153,7 +156,7 @@ async function trigger(type, shockerId, duration = 300, options = {}) {
 
   if (!cfg.apiKey) {
     console.warn('[controller] OpenShock API key missing for trigger');
-    return;
+    throw new Error('OpenShock API key missing');
   }
 
   await api(cfg.apiKey).post('/2/shockers/control', {
@@ -264,30 +267,16 @@ function emergencyStop() {
     exclusive: true
   }));
 
-  if (shocks.length) {
-    shocks.forEach(s => {
-      const shocker = getShockerById(s.id);
-      logAction({
-        type: 'Stop',
-        shockerId: s.id,
-        shockerName: shocker?.name || null,
-        intensity: 0,
-        duration: s.duration,
-        provider,
-        source: `${provider}-controller.emergencyStop`
-      });
-    });
-  } else {
-    logAction({
-      type: 'Stop',
-      shockerId: null,
-      shockerName: 'all',
-      intensity: 0,
-      duration: 300,
-      provider,
-      source: `${provider}-controller.emergencyStop`
-    });
-  }
+  logAction({
+    type: 'Stop',
+    intensity: 0,
+    duration: 300,
+    provider,
+    source: `${provider}-controller.emergencyStop`,
+    ...(shocks.length
+      ? { targets: shocks.map((s) => ({ shockerId: s.id, shockerName: getShockerById(s.id)?.name || null, intensity: 0 })) }
+      : { shockerId: null, shockerName: 'all' })
+  });
 
   if (provider === 'pishock') return;
   if (!cfg.apiKey) return;

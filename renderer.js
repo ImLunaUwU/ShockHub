@@ -411,20 +411,47 @@ function escapeHtml(value) {
 
 function formatActionLog(log) {
   const timestamp = formatLogTimestamp(log.timestamp);
-  const target = log.shockerName || log.shockerId || 'Unknown';
-  const intensity = log.intensity == null ? '-' : log.intensity;
-  const duration = log.duration == null ? '-' : formatDurationDisplay(log.duration);
   const providerName = resolveLogProvider(log);
+  const lf = window.logFormat;
+  const targets = lf.targetsOf(log);
+  const failed = targets.filter((t) => t.ok === false);
+  const intensityLabel = lf.intensityText(log);
+  const head = [log.type || 'Unknown', intensityLabel, log.type === 'Stop' ? '' : lf.formatDuration(log.duration)]
+    .filter(Boolean).join(' ');
+
+  let who;
+  if (!targets.length) who = escapeHtml(log.shockerName || 'all');
+  else if (targets.length === 1) who = escapeHtml(targets[0].shockerName || targets[0].shockerId || 'Unknown');
+  else {
+    const names = targets.slice(0, 3).map((t) => t.shockerName || t.shockerId || 'Unknown');
+    who = `${targets.length} shockers <span class="muted">(${escapeHtml(names.join(', '))}${targets.length > 3 ? `, +${targets.length - 3}` : ''})</span>`;
+  }
+
+  const details = targets.length > 1 || failed.length
+    ? `<details class="log-targets"${failed.length ? ' open' : ''}>
+        <summary>${targets.length} target${targets.length === 1 ? '' : 's'}${failed.length ? ` • <span class="log-fail">${failed.length} failed</span>` : ''}</summary>
+        <ul>${targets.map((t) => `
+          <li class="${t.ok === false ? 'log-fail' : ''}">
+            ${t.ok === false ? '✖' : '✔'} ${escapeHtml(t.shockerName || t.shockerId || 'Unknown')}
+            ${t.intensity != null && log.type !== 'Sound' && log.type !== 'Stop' ? `<span class="muted">${escapeHtml(t.intensity)}%</span>` : ''}
+            ${t.error ? `<span class="muted">— ${escapeHtml(t.error)}</span>` : ''}
+          </li>`).join('')}</ul>
+      </details>`
+    : '';
 
   return `
-    <div><strong>${escapeHtml(log.type || 'Unknown')}</strong> • ${escapeHtml(target)}</div>
+    <div><strong>${escapeHtml(head)}</strong> → ${who}${failed.length ? ` <span class="log-fail">(${failed.length} failed)</span>` : ''}</div>
     <div class="meta">
       <span class="meta-item log-time">${escapeHtml(timestamp)}</span>
+      <span class="meta-item">${escapeHtml(lf.sourceLabel(log.source))}</span>
       <span class="meta-item">${escapeHtml(providerName)}</span>
-      <span class="meta-item">intensity ${escapeHtml(intensity)}</span>
-      <span class="meta-item">duration ${escapeHtml(duration)}</span>
     </div>
+    ${details}
   `;
+}
+
+function logExportLine(log) {
+  return JSON.stringify({ summary: window.logFormat.summarizeLog(log, 50), ...log });
 }
 
 function resolveLogProvider(log) {
@@ -439,20 +466,14 @@ function resolveLogProvider(log) {
 
 function canResendLog(log) {
   const type = String(log?.type || '');
-  const hasTarget = typeof log?.shockerId === 'string' && log.shockerId.trim().length > 0;
+  const ids = window.logFormat.targetsOf(log).map((t) => t.shockerId);
+  const hasTarget = ids.length > 0 && ids.every((id) => typeof id === 'string' && id.trim().length > 0);
   if (!hasTarget) return false;
   return ['Shock', 'Vibrate', 'Sound', 'Stop'].includes(type);
 }
 
 function normalizeLogForSearch(log) {
-  return [
-    log.type,
-    log.provider,
-    log.shockerName,
-    log.shockerId,
-    log.source,
-    log.timestamp
-  ].map(v => String(v || '').toLowerCase()).join(' ');
+  return window.logFormat.searchText(log);
 }
 
 function getFilteredLogs() {
@@ -520,7 +541,7 @@ async function copyLogEntry(index) {
   const log = visibleActionLogs[index];
   if (!log) return;
   try {
-    await navigator.clipboard.writeText(JSON.stringify(log));
+    await navigator.clipboard.writeText(logExportLine(log));
     setStatus('Copied log entry.');
   } catch {
     setStatus('Clipboard write failed.', true);
@@ -535,21 +556,22 @@ async function resendLogEntry(index) {
   }
 
   const duration = Number.isFinite(Number(log.duration)) ? Number(log.duration) : 300;
-  const intensity = Number.isFinite(Number(log.intensity)) ? Number(log.intensity) : 0;
+  const targets = window.logFormat.targetsOf(log);
 
   const executed = await runControlAction(async () => {
-    await window.api.control([{
-      id: log.shockerId,
+    await window.api.control(targets.map((t) => ({
+      id: t.shockerId,
       type: log.type,
-      intensity,
+      intensity: Number.isFinite(Number(t.intensity)) ? Number(t.intensity) : 0,
       duration,
-      exclusive: true
-    }]);
+      exclusive: true,
+      source: 'resend'
+    })));
   });
 
   if (!executed) return;
 
-  setStatus(`Resent ${log.type} to ${log.shockerName || log.shockerId}.`);
+  setStatus(`Resent ${log.type} to ${targets.length === 1 ? (targets[0].shockerName || targets[0].shockerId) : `${targets.length} shockers`}.`);
   await renderActionLogs({ refresh: true, force: true });
 }
 
@@ -566,7 +588,7 @@ async function copyVisibleLogs() {
     return;
   }
 
-  const text = rows.map(log => JSON.stringify(log)).join('\n');
+  const text = rows.map(logExportLine).join('\n');
   try {
     await navigator.clipboard.writeText(text);
     setStatus(`Copied ${rows.length} visible ${rows.length === 1 ? 'log' : 'logs'}.`);
@@ -582,7 +604,7 @@ async function exportVisibleLogs() {
     return;
   }
 
-  const content = rows.map(log => JSON.stringify(log)).join('\n') + '\n';
+  const content = rows.map(logExportLine).join('\n') + '\n';
   const result = await window.api.exportActionLogs({
     content,
     defaultName: 'actions-export.log'
@@ -1163,7 +1185,8 @@ function buildShock(id, type) {
     type,
     intensity: type !== 'Sound' ? +intensity.value : 0,
     duration: Math.round(durationSeconds * 1000),
-    exclusive: true
+    exclusive: true,
+    source: 'manual'
   };
 }
 
