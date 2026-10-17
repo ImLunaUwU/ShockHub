@@ -6,18 +6,30 @@ ShockHub is a sleek desktop shock-control hub built for speed, style, and chaos-
 
 ## Vibe Check
 
-- **One dashboard, full control** — OpenShock + PiShock in one place
-- **Snappy manual actions** — Shock, Vibrate, Sound, Stop, presets, shortcuts
-- **Game-aware integrations** — VRChat and League live hooks, plus offline voice triggers
-- **Clean dark UI** — minimal clutter, fast workflows, readable debug tooling
+- **One dashboard, full control**: OpenShock + PiShock in one place
+- **Snappy manual actions**: Shock, Vibrate, Sound, Stop, presets, shortcuts
+- **Voice triggers**: say (or hear) a phrase, get a reaction, fully offline
+- **Game-aware integrations**: VRChat and League live hooks
+- **Windows + Linux**: installer for Windows, AppImage and `.deb` for Linux
+- **Clean dark UI**: minimal clutter, fast workflows, readable debug tooling
+
+## What's New in 0.2.0
+
+- **Voice Triggers**: offline speech-to-text that fires actions when your phrases are heard, in its own tab
+- **Per-app audio capture**: listen to just the apps you pick (e.g. only VRChat), or the whole system, or a mic
+- **New shocker picker**: one consistent picker everywhere you choose shockers
+- **Grouped action log**: one entry per command instead of one line per shocker, with per-shocker failures
+- **Linux builds**: AppImage and `.deb`
+- **Removed**: the Arena Breakout Infinite integration (old settings are ignored automatically)
 
 ## Features
 
 ### Control System
 
-- Combined controls with per-shocker targeting (shared shocker picker)
+- Combined controls with per-shocker targeting
 - Intensity + duration sliders
 - Quick presets (`Light`, `Medium`, `Heavy`)
+- Keyboard shortcuts: `Ctrl+1` Shock, `Ctrl+2` Vibrate, `Ctrl+3` Sound, `Ctrl+0` Stop
 - Instant emergency stop
 
 ### Provider Support
@@ -26,46 +38,95 @@ ShockHub is a sleek desktop shock-control hub built for speed, style, and chaos-
 - **PiShock**: username + API key + script name + share codes
 - Provider-specific shocker discovery and routing
 
+### Voice Triggers
+
+Its own **Voice Triggers** tab. Speech recognition runs locally (Vosk, English model bundled), so nothing is sent to the cloud.
+
+- **Audio source** (pick one):
+  - **Whole system audio**: everything you hear (Windows loopback, or the default output monitor on Linux)
+  - **Selected applications**: one or more apps from a searchable list with refresh; only those apps are heard
+  - **Input device**: a mic or virtual audio cable
+- **Your own phrases**: add, edit, delete, enable/disable as many as you like
+- Per phrase: action (Shock / Vibrate / Sound), target shockers, intensity, duration, cooldown, and whole-word or contains matching
+- Matching ignores case and punctuation
+- Live transcript of what was heard; fired triggers show up in the action log
+- Emergency stop also stops listening until you turn it back on
+- Comes with an example: `good girl` → light Vibrate (change or delete it)
+
+### Shocker Picker
+
+Everywhere you choose shockers (manual controls, League, each voice trigger) uses the same picker:
+
+- Shockers shown as chips, grouped by provider and hub
+- `All` / `None` / `Invert` buttons and a clear summary (e.g. `2 of 3 selected`)
+- For integrations, nothing selected means **all shockers**, and `None` really means none
+- Existing saved selections carry over
+
 ### Integrations
 
 - **VRChat** via OSCQuery/OSC parameter mapping
 - **League of Legends** local live-client data (`https://127.0.0.1:2999`)
 
-### Voice Triggers
-
-Own **Voice Triggers** tab. Offline speech-to-text (Vosk, English) listens to audio and fires actions when your phrases are heard.
-
-- Audio source (pick one):
-  - **Whole system audio**: Windows loopback, or a PulseAudio/PipeWire monitor on Linux
-  - **Selected applications**: one or more processes from a searchable list, captured on their own
-    (Windows 10 2004+ process loopback; Linux PulseAudio/PipeWire per-stream monitor via `parec`)
-  - **Input device**: mic / virtual cable
-- Per-phrase action (Shock / Vibrate / Sound), target shockers, intensity, duration, cooldown, whole-word or contains matching
-- Case- and punctuation-insensitive matching, live transcript, fired triggers in the action log, stops on emergency stop
-- Ships with an example `good girl` → light Vibrate you can edit or delete
-- The ~40 MB speech model is bundled in installers (`npm run fetch-model` downloads it for dev builds)
-
-### Shocker Picker
-
-Everywhere shockers are chosen (manual controls, League, each voice trigger) uses the same picker:
-chips grouped by provider/hub with All / None / Invert. For integrations an empty selection means *all shockers*.
-
-### Platforms
-
-- Windows: Squirrel installer (`npm run make:win`)
-- Linux: AppImage + `.deb` (`npm run make:linux`); the League hook targets a Windows game and simply waits if unreachable
-
 ### Logs & Debug
 
-- Action log filtering + export; one entry per command (e.g. `Vibrate 20% 1s → 3 shockers (A, B, C)`) with expandable per-shocker results and failures
+- One log entry per command, e.g. `Vibrate 20% 1s → 3 shockers (A, B, C)`, with the source (Manual, VRChat, League, Voice, Emergency stop)
+- Expand an entry to see each shocker; failed shockers and their errors are highlighted
+- Filter by type, search by shocker, source or error; copy/export include the grouped info
+- Resend an entry to all of its shockers
 - Debug console capture with duplicate compression (`xN`)
+
+## Install
+
+### Windows
+
+Run `ShockHub-<version> Setup.exe`. The installer isn't code-signed, so SmartScreen may warn you: click **More info → Run anyway**.
+
+### Linux
+
+- **AppImage**: `chmod +x ShockHub-<version>-x64.AppImage` and run it (needs FUSE; otherwise run it with `--appimage-extract-and-run`)
+- **Debian/Ubuntu**: `sudo apt install ./shockhub_<version>_amd64.deb`
+
+## Platform Notes & Requirements
+
+### Voice triggers on Windows
+
+- Selected-applications capture needs **Windows 10 version 2004 or newer** (x64)
+- Each chosen app is captured together with the processes it starts. If an app plays sound through a separate helper process, select that one too
+- Windows may ask for microphone permission the first time (Settings → Privacy → Microphone)
+- Whole system audio includes everything you hear, including music and ShockHub itself
+
+### Voice triggers on Linux
+
+- Needs PulseAudio or PipeWire (with `pipewire-pulse`) and the `pactl` / `parec` tools (`pulseaudio-utils` on Debian/Ubuntu)
+- Apps only show in the list while they are playing audio, so start the sound, then hit **Refresh**
+- Games running through Proton/Wine may show up under a Wine process name rather than the game's name
+- The League hook targets a Windows game and simply waits if it can't reach it
+
+### Recognition tips
+
+- The bundled model is English and fairly small: common words work best; names, slang or made-up words may never be recognized
+- Short phrases that are said clearly work best. Background music or several people talking at once lowers accuracy, so picking just the app you care about helps a lot
+- Use a cooldown so one sentence doesn't fire twice
+
+## Building From Source
+
+```bash
+npm install
+npm start            # downloads the speech model on first run
+npm run lint
+npm test
+npm run make:win     # Windows installer (on Linux this needs wine + mono)
+npm run make:linux   # AppImage + .deb
+```
+
+The ~40 MB speech model (`models/`) isn't stored in git; `npm run fetch-model` downloads it and it's bundled into every build.
 
 ## Where Your Data Lives
 
 Installed runtime files are stored in Electron `userData`:
 
-- `%APPDATA%/ShockHub/config.json`
-- `%APPDATA%/ShockHub/actions.log`
+- Windows: `%APPDATA%/ShockHub/config.json` and `actions.log`
+- Linux: `~/.config/ShockHub/config.json` and `actions.log`
 
 These files are user-local and are not bundled into the packaged app.
 
@@ -83,4 +144,4 @@ Always follow proper safety guidance for shock-collar devices, including manufac
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
