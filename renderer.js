@@ -64,6 +64,26 @@ const DEFAULT_LEAGUE_CONFIG = {
   targetShockerIds: []
 };
 
+const DEFAULT_VOICE_TRIGGER = {
+  phrase: '',
+  enabled: true,
+  matchMode: 'word',
+  action: 'Vibrate',
+  intensity: 20,
+  duration: 1000,
+  cooldownMs: 3000,
+  targetShockerIds: []
+};
+
+const DEFAULT_VOICE_CONFIG = {
+  enabled: false,
+  source: 'loopback',
+  deviceId: '',
+  triggers: [
+    { ...DEFAULT_VOICE_TRIGGER, id: 'default-good-girl', phrase: 'good girl', action: 'Vibrate', intensity: 20, duration: 1000 }
+  ]
+};
+
 const DEFAULT_PISHOCK_CONFIG = {
   username: '',
   apiKey: '',
@@ -1401,6 +1421,8 @@ async function load() {
     }
   }
 
+  initVoiceUi();
+
   if (window.leagueOfLegends) {
     try {
       window.leagueOfLegends.init(appConfig.leagueOfLegends || {});
@@ -1436,6 +1458,7 @@ async function refreshShockers(silent = false) {
     updateSelectedCount();
     renderVRShockers();
     renderLeagueMapping();
+    renderVoiceTriggers();
     renderArenaMapping();
     renderArenaLimbConfig();
 
@@ -1492,6 +1515,14 @@ async function loadAppConfig() {
     ...DEFAULT_LEAGUE_CONFIG,
     ...(appConfig.leagueOfLegends || {})
   };
+  appConfig.voiceTriggers = {
+    ...DEFAULT_VOICE_CONFIG,
+    ...(appConfig.voiceTriggers || {})
+  };
+  appConfig.voiceTriggers.triggers = (Array.isArray(appConfig.voiceTriggers.triggers)
+    ? appConfig.voiceTriggers.triggers
+    : DEFAULT_VOICE_CONFIG.triggers
+  ).map((t) => ({ ...DEFAULT_VOICE_TRIGGER, id: newVoiceTriggerId(), ...t }));
   appConfig.pishock = {
     ...DEFAULT_PISHOCK_CONFIG,
     ...(appConfig.pishock || {})
@@ -1645,6 +1676,14 @@ async function sendSingle(id, type) {
 }
 
 async function emergencyStop() {
+  if (window.voiceTriggers?.isRunning() || appConfig?.voiceTriggers?.enabled) {
+    window.voiceTriggers?.halt();
+    if (appConfig?.voiceTriggers) {
+      appConfig.voiceTriggers.enabled = false;
+      syncVoiceControls();
+      window.api.setConfig(appConfig).catch(() => {});
+    }
+  }
   const executed = await runControlAction(async () => {
     await window.api.emergencyStop();
   });
@@ -1974,7 +2013,6 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-load();
 
 async function toggleGame(id) {
   const content = document.getElementById(`game-${id}`);
@@ -1987,3 +2025,254 @@ async function toggleGame(id) {
 
   await saveCollapseState(id, collapsed);
 }
+
+/* ===== Voice triggers ===== */
+const voiceEnabled = document.getElementById('voiceEnabled');
+const voiceSource = document.getElementById('voiceSource');
+const voiceDevice = document.getElementById('voiceDevice');
+const voiceDeviceRow = document.getElementById('voiceDeviceRow');
+const voiceTriggersList = document.getElementById('voiceTriggers');
+const voiceStatusEl = document.getElementById('voiceStatus');
+const voiceTranscriptEl = document.getElementById('voiceTranscript');
+const voiceStartBtn = document.getElementById('voiceStart');
+let voiceUiBound = false;
+let voiceAutoSaveTimer = null;
+const voiceTranscriptLines = [];
+
+function newVoiceTriggerId() {
+  return `vt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function syncVoiceControls() {
+  const cfg = appConfig.voiceTriggers;
+  if (!cfg) return;
+  if (voiceEnabled) voiceEnabled.checked = Boolean(cfg.enabled);
+  if (voiceSource) voiceSource.value = cfg.source === 'device' ? 'device' : 'loopback';
+  if (voiceDeviceRow) voiceDeviceRow.style.display = cfg.source === 'device' ? '' : 'none';
+  if (voiceStartBtn) voiceStartBtn.textContent = cfg.enabled ? 'Stop Listening' : 'Start Listening';
+}
+
+async function refreshVoiceDevices() {
+  if (!voiceDevice || !window.voiceTriggers) return;
+  try {
+    const devices = await window.voiceTriggers.listInputDevices();
+    const current = appConfig.voiceTriggers?.deviceId || '';
+    voiceDevice.innerHTML = '';
+    const def = document.createElement('option');
+    def.value = '';
+    def.textContent = 'Default input device';
+    voiceDevice.appendChild(def);
+    devices.forEach((d, i) => {
+      if (d.deviceId === 'default' || d.deviceId === 'communications') return;
+      const opt = document.createElement('option');
+      opt.value = d.deviceId;
+      opt.textContent = d.label || `Input ${i + 1}`;
+      voiceDevice.appendChild(opt);
+    });
+    voiceDevice.value = current;
+    if (voiceDevice.value !== current) voiceDevice.value = '';
+  } catch (error) {
+    console.warn('[voice] device enumeration failed', error);
+  }
+}
+
+function renderVoiceTriggers() {
+  if (!voiceTriggersList || !appConfig.voiceTriggers) return;
+  const triggers = appConfig.voiceTriggers.triggers;
+  voiceTriggersList.innerHTML = '';
+
+  if (!triggers.length) {
+    voiceTriggersList.innerHTML = '<div class="muted">No phrases yet. Add one below.</div>';
+  }
+
+  triggers.forEach((trig) => {
+    const card = document.createElement('div');
+    card.className = `voice-trigger${trig.enabled === false ? ' disabled' : ''}`;
+    card.dataset.id = trig.id;
+    card.innerHTML = `
+      <div class="voice-trigger-head">
+        <input type="checkbox" data-field="enabled" title="Enabled" ${trig.enabled !== false ? 'checked' : ''}>
+        <input type="text" data-field="phrase" placeholder="Trigger phrase, e.g. good girl" value="${escapeHtml(trig.phrase)}">
+        <button class="stop" data-action="delete" title="Delete phrase">Delete</button>
+      </div>
+      <div class="voice-trigger-grid">
+        <label>Action
+          <select data-field="action">
+            ${['Vibrate', 'Shock', 'Sound'].map((a) => `<option value="${a}" ${trig.action === a ? 'selected' : ''}>${a}</option>`).join('')}
+          </select>
+        </label>
+        <label>Match
+          <select data-field="matchMode">
+            <option value="word" ${trig.matchMode !== 'contains' ? 'selected' : ''}>Whole words</option>
+            <option value="contains" ${trig.matchMode === 'contains' ? 'selected' : ''}>Contains</option>
+          </select>
+        </label>
+        <label>Intensity
+          <input type="range" data-field="intensity" min="1" max="100" value="${Number(trig.intensity) || 20}">
+          <span data-label="intensity">${Number(trig.intensity) || 20}</span>
+        </label>
+        <label>Duration
+          <input type="range" data-field="duration" min="100" max="15000" step="100" value="${Number(trig.duration) || 1000}">
+          <span data-label="duration">${((Number(trig.duration) || 1000) / 1000).toFixed(1)}s</span>
+        </label>
+        <label>Cooldown (s)
+          <input type="number" data-field="cooldownMs" min="0" max="3600" step="0.5" value="${(Number(trig.cooldownMs) || 0) / 1000}">
+        </label>
+      </div>
+      <div class="muted" style="margin-top:6px;">Shockers (none selected = all)</div>
+      <select data-field="targetShockerIds" multiple size="3" style="width:100%"></select>
+    `;
+
+    const mapping = card.querySelector('[data-field="targetShockerIds"]');
+    const assigned = trig.targetShockerIds || [];
+    shockers.forEach((s) => {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = s.name;
+      if (assigned.includes(s.id)) opt.selected = true;
+      mapping.appendChild(opt);
+    });
+
+    card.addEventListener('input', (event) => {
+      const field = event.target?.dataset?.field;
+      if (!field) return;
+      updateVoiceTriggerField(trig, field, event.target, card);
+    });
+    card.addEventListener('change', (event) => {
+      const field = event.target?.dataset?.field;
+      if (!field) return;
+      updateVoiceTriggerField(trig, field, event.target, card);
+      if (field === 'enabled') card.classList.toggle('disabled', !event.target.checked);
+    });
+    card.querySelector('[data-action="delete"]').onclick = () => {
+      const label = trig.phrase ? `"${trig.phrase}"` : 'this phrase';
+      if (!confirm(`Delete ${label}?`)) return;
+      appConfig.voiceTriggers.triggers = appConfig.voiceTriggers.triggers.filter((t) => t.id !== trig.id);
+      renderVoiceTriggers();
+      saveVoice(true);
+    };
+
+    voiceTriggersList.appendChild(card);
+  });
+}
+
+function updateVoiceTriggerField(trig, field, el, card) {
+  if (field === 'enabled') trig.enabled = el.checked;
+  else if (field === 'phrase') trig.phrase = el.value;
+  else if (field === 'action') trig.action = el.value;
+  else if (field === 'matchMode') trig.matchMode = el.value === 'contains' ? 'contains' : 'word';
+  else if (field === 'intensity') {
+    trig.intensity = clampValue(el.value, 1, 100, 20);
+    card.querySelector('[data-label="intensity"]').textContent = trig.intensity;
+  } else if (field === 'duration') {
+    trig.duration = clampValue(el.value, 100, 15000, 1000);
+    card.querySelector('[data-label="duration"]').textContent = `${(trig.duration / 1000).toFixed(1)}s`;
+  } else if (field === 'cooldownMs') {
+    trig.cooldownMs = Math.round(clampValue(el.value, 0, 3600, 3, 1) * 1000);
+  } else if (field === 'targetShockerIds') {
+    trig.targetShockerIds = Array.from(el.selectedOptions).map((o) => o.value);
+  }
+  scheduleVoiceAutoSave();
+}
+
+function scheduleVoiceAutoSave() {
+  if (voiceAutoSaveTimer) clearTimeout(voiceAutoSaveTimer);
+  voiceAutoSaveTimer = setTimeout(() => {
+    voiceAutoSaveTimer = null;
+    saveVoice(true);
+  }, 350);
+}
+
+async function saveVoice(silent = false) {
+  const cfg = appConfig.voiceTriggers;
+  cfg.enabled = Boolean(voiceEnabled?.checked);
+  cfg.source = voiceSource?.value === 'device' ? 'device' : 'loopback';
+  cfg.deviceId = voiceDevice?.value || '';
+  await window.api.setConfig(appConfig);
+  syncVoiceControls();
+  await window.voiceTriggers?.update(cfg);
+  if (!silent) setStatus('Voice trigger settings saved.');
+}
+
+function appendVoiceTranscript(text, cls) {
+  if (!voiceTranscriptEl) return;
+  voiceTranscriptLines.push({ text, cls });
+  while (voiceTranscriptLines.length > 30) voiceTranscriptLines.shift();
+  renderVoiceTranscript(null);
+}
+
+function renderVoiceTranscript(partial) {
+  if (!voiceTranscriptEl) return;
+  const lines = voiceTranscriptLines
+    .map((l) => `<div class="${l.cls || ''}">${escapeHtml(l.text)}</div>`)
+    .join('');
+  voiceTranscriptEl.classList.remove('muted');
+  voiceTranscriptEl.innerHTML = lines + (partial ? `<div class="partial">${escapeHtml(partial)}…</div>` : '');
+  voiceTranscriptEl.scrollTop = voiceTranscriptEl.scrollHeight;
+}
+
+function applyPlatformNotes() {
+  if (window.api?.platform === 'win32') return;
+  const opt = voiceSource?.querySelector('option[value="loopback"]');
+  if (opt) opt.textContent = 'System audio (PulseAudio/PipeWire monitor)';
+  // League live client / Arena Breakout are Windows games; keep them usable (e.g. Proton) but say so.
+  [['game-league', 'League of Legends live client is Windows-only; this hook just waits if the game is not reachable.'],
+   ['game-arena', 'Arena Breakout Infinite is Windows-only; screen capture may need a portal prompt on Wayland.']]
+    .forEach(([id, text]) => {
+      const el = document.getElementById(id);
+      if (!el || el.querySelector('.platform-note')) return;
+      const note = document.createElement('div');
+      note.className = 'muted platform-note';
+      note.textContent = text;
+      el.prepend(note);
+    });
+}
+
+function initVoiceUi() {
+  applyPlatformNotes();
+  syncVoiceControls();
+  renderVoiceTriggers();
+  if (!window.voiceTriggers) {
+    if (voiceStatusEl) voiceStatusEl.textContent = 'voice engine unavailable';
+    return;
+  }
+
+  if (!voiceUiBound) {
+    voiceUiBound = true;
+    voiceEnabled.onchange = () => saveVoice(true);
+    voiceStartBtn.onclick = () => {
+      voiceEnabled.checked = !appConfig.voiceTriggers.enabled;
+      saveVoice(true);
+    };
+    voiceSource.onchange = async () => {
+      if (voiceSource.value === 'device') await refreshVoiceDevices();
+      saveVoice(true);
+    };
+    voiceDevice.onchange = () => saveVoice(true);
+    document.getElementById('voiceRefreshDevices').onclick = () => refreshVoiceDevices();
+    document.getElementById('voiceAddTrigger').onclick = () => {
+      appConfig.voiceTriggers.triggers.push({ ...DEFAULT_VOICE_TRIGGER, id: newVoiceTriggerId() });
+      renderVoiceTriggers();
+      saveVoice(true);
+      voiceTriggersList.querySelector('.voice-trigger:last-child input[data-field="phrase"]')?.focus();
+    };
+
+    window.voiceTriggers.onStatus(({ status, message }) => {
+      if (voiceStatusEl) voiceStatusEl.textContent = message || status;
+    });
+    window.voiceTriggers.onTranscript(({ text, final }) => {
+      if (final) appendVoiceTranscript(text);
+      else renderVoiceTranscript(text);
+    });
+    window.voiceTriggers.onFire(({ trigger, type, intensity, duration, count }) => {
+      appendVoiceTranscript(`⚡ "${trigger.phrase}" → ${type} ${intensity}% ${(duration / 1000).toFixed(1)}s on ${count} shocker(s)`, 'fired');
+      logDebug('Voice trigger fired', { phrase: trigger.phrase, type, intensity, duration, count });
+      setTimeout(() => renderActionLogs({ refresh: true, force: true }), 500);
+    });
+  }
+
+  if (appConfig.voiceTriggers.source === 'device') refreshVoiceDevices();
+  window.voiceTriggers.init(appConfig.voiceTriggers);
+}
+
+load();

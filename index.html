@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.openshock.app https://do.pishock.com https://127.0.0.1:2999; media-src 'self' blob:; object-src 'none'; base-uri 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:* data: blob: https://api.openshock.app https://do.pishock.com https://127.0.0.1:2999; media-src 'self' blob:; object-src 'none'; base-uri 'self';">
   <title>ShockHub</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -358,6 +358,58 @@
     </div>
   </div>
 
+  <!-- Voice triggers integration -->
+  <div class="panel game-panel">
+    <div class="game-header" onclick="toggleGame('voice')">
+      <div class="game-title">
+        <strong>Voice Triggers</strong>
+        <span class="muted">Local speech-to-text</span>
+      </div>
+      <div class="game-controls">
+        <label class="inline-toggle" onclick="event.stopPropagation()">
+          <input type="checkbox" id="voiceEnabled">
+          Enabled
+        </label>
+
+        <span class="chevron" id="chevron-voice">▼</span>
+      </div>
+    </div>
+
+    <div class="game-content" id="game-voice">
+      <button class="stop emergency" onclick="emergencyStop()">
+        🛑 EMERGENCY STOP — ALL SHOCKERS
+      </button>
+
+      <div class="arena-config-row">
+        <label>Audio&nbsp;Source</label>
+        <select id="voiceSource" style="width:100%">
+          <option value="loopback">System audio (what you hear in VRChat)</option>
+          <option value="device">Input device (mic / virtual cable)</option>
+        </select>
+      </div>
+      <div class="arena-config-row" id="voiceDeviceRow" style="display:none;">
+        <label>Device</label>
+        <select id="voiceDevice" style="width:100%"></select>
+        <button class="secondary" id="voiceRefreshDevices">Refresh</button>
+      </div>
+
+      <h4>Trigger Phrases</h4>
+      <div id="voiceTriggers" class="voice-triggers"></div>
+      <div class="arena-config-row">
+        <button class="secondary" id="voiceAddTrigger">+ Add Phrase</button>
+      </div>
+
+      <div class="arena-config-row">
+        <button id="voiceStart">Start Listening</button>
+      </div>
+
+      <div id="voiceStatus" class="arena-status">not listening</div>
+      <h4>Live Transcript</h4>
+      <div id="voiceTranscript" class="voice-transcript muted">nothing heard yet...</div>
+      <div class="muted">Speech recognition runs fully offline (Vosk, English). Matching ignores case and punctuation.</div>
+    </div>
+  </div>
+
   <!-- Placeholder example -->
   <div class="panel game-panel disabled">
     <div class="game-header">
@@ -372,6 +424,9 @@
 
 <script src="arena-breakout.js"></script>
 <script src="league-of-legends.js"></script>
+<script src="node_modules/vosk-browser/dist/vosk.js"></script>
+<script src="voice-matcher.js"></script>
+<script src="voice-triggers.js"></script>
 <script src="renderer.js"></script>
 </body>
 </html>

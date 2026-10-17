@@ -1,10 +1,12 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
+  platform: process.platform,
   getShockers: () => ipcRenderer.invoke('shockhub:getShockers'),
   control: (shocks) => ipcRenderer.invoke('shockhub:control', shocks),
   emergencyStop: () => ipcRenderer.invoke('shockhub:emergencyStop'),
   getLeagueLiveData: () => ipcRenderer.invoke('league:getLiveData'),
+  voiceGetModelUrl: () => ipcRenderer.invoke('voice:getModelUrl'),
   getOscStatus: () => ipcRenderer.invoke('osc:status'),
   getActionLogs: () => ipcRenderer.invoke('logs:getActions'),
   getDebugLogs: () => ipcRenderer.invoke('debug:getLogs'),

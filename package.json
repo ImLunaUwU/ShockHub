@@ -9,6 +9,13 @@
   "scripts": {
     "start": "electron-forge start",
     "dev": "electron-forge start",
+    "fetch-model": "node scripts/fetch-model.js",
+    "lint": "node scripts/lint.js",
+    "test": "node --test test/",
+    "prestart": "npm run fetch-model",
+    "prepackage": "npm run fetch-model",
+    "premake": "npm run fetch-model",
+    "premake:win": "npm run fetch-model",
     "package": "electron-forge package",
     "make": "electron-forge make",
     "make:win": "electron-forge make --platform=win32",
@@ -19,11 +26,13 @@
   },
   "devDependencies": {
     "@electron-forge/cli": "^7.7.0",
+    "@electron-forge/maker-deb": "^7.11.2",
     "@electron-forge/maker-squirrel": "^7.7.0",
     "@electron-forge/maker-zip": "^7.7.0",
     "@electron-forge/plugin-auto-unpack-natives": "^7.7.0",
     "@electron/fuses": "^1.8.0",
     "@electron/rebuild": "^3.7.1",
+    "@reforged/maker-appimage": "^6.0.0",
     "cross-env": "^7.0.3",
     "electron": "^34.3.0"
   },
@@ -33,6 +42,7 @@
     "electron-squirrel-startup": "^1.0.1",
     "express": "^5.2.1",
     "osc": "^2.4.5",
+    "vosk-browser": "^0.0.8",
     "ws": "^8.19.0"
   },
   "config": {
@@ -42,7 +52,12 @@
         "icon": "assets/icon.ico",
         "ignore": [
           "^/config\\.json$",
-          "^/actions\\.log$"
+          "^/actions\\.log$",
+          "^/models($|/)",
+          "^/test($|/)"
+        ],
+        "extraResource": [
+          "models"
         ]
       },
       "plugins": [
@@ -66,6 +81,41 @@
             "darwin",
             "linux"
           ]
+        },
+        {
+          "name": "@electron-forge/maker-deb",
+          "platforms": [
+            "linux"
+          ],
+          "config": {
+            "options": {
+              "name": "shockhub",
+              "bin": "ShockHub",
+              "productName": "ShockHub",
+              "icon": "assets/icon.png",
+              "categories": [
+                "Utility"
+              ],
+              "maintainer": "Luna",
+              "homepage": "https://github.com/ImLunaUwU/ShockHub"
+            }
+          }
+        },
+        {
+          "name": "@reforged/maker-appimage",
+          "platforms": [
+            "linux"
+          ],
+          "config": {
+            "options": {
+              "name": "ShockHub",
+              "productName": "ShockHub",
+              "icon": "assets/icon.png",
+              "categories": [
+                "Utility"
+              ]
+            }
+          }
         }
       ]
     }

@@ -121,11 +121,16 @@ function getShockerById(shockerId) {
   return Object.values(cfg.shockers || {}).find(s => s.id === shockerId);
 }
 
-async function trigger(type, shockerId, duration = 300) {
+async function trigger(type, shockerId, duration = 300, options = {}) {
   const cfg = loadConfig();
   const provider = normalizeProvider(cfg.provider);
-  const shocker = getShockerById(shockerId);
-  console.debug('[controller] trigger', { provider, type, shockerId, duration });
+  const baseShocker = getShockerById(shockerId);
+  const overrideIntensity = Number(options?.intensity);
+  // Optional per-call intensity (used by voice triggers); otherwise per-shocker config intensity.
+  const shocker = baseShocker && Number.isFinite(overrideIntensity)
+    ? { ...baseShocker, intensity: Math.max(1, Math.min(100, Math.round(overrideIntensity))) }
+    : baseShocker;
+  console.debug('[controller] trigger', { provider, type, shockerId, duration, source: options?.source });
 
   logAction({
     type,
@@ -134,7 +139,9 @@ async function trigger(type, shockerId, duration = 300) {
     intensity: type === 'Sound' || type === 'Stop' ? 0 : shocker?.intensity,
     duration,
     provider,
-    source: `${provider}-controller.trigger`
+    source: options?.source
+      ? `${provider}-${String(options.source).slice(0, 120)}`
+      : `${provider}-controller.trigger`
   });
 
   if (!shocker) return;

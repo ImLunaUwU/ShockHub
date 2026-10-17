@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, dialog, session, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const axios = require('axios');
@@ -22,6 +22,7 @@ const {
   clearDebugLogs
 } = require('./debug-logger');
 const OscQuery = require('./oscquery');
+const VoiceModel = require('./voice-model');
 
 const LEAGUE_LIVE_BASE_URL = 'https://127.0.0.1:2999/liveclientdata';
 const LEAGUE_LIVE_HTTPS_AGENT = new https.Agent({ rejectUnauthorized: false });
@@ -134,6 +135,18 @@ app.whenReady().then(() => {
   OscQuery.syncFromConfig(initialConfig);
 
   Menu.setApplicationMenu(null);
+
+  // Voice triggers: answer getDisplayMedia with system audio loopback (Windows) and no picker.
+  // Loopback audio is only supported by Chromium on Windows; Linux uses PulseAudio/PipeWire monitor
+  // sources via getUserMedia instead (see voice-triggers.js).
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    desktopCapturer.getSources({ types: ['screen'] }).then((sources) => {
+      if (!sources.length) { callback({}); return; }
+      const response = { video: sources[0] };
+      if (request.audioRequested && process.platform === 'win32') response.audio = 'loopback';
+      callback(response);
+    }).catch(() => callback({}));
+  }, { useSystemPicker: false });
 
   const splash = new BrowserWindow({
     width: 760,
@@ -387,7 +400,11 @@ ipcMain.handle('shockhub:control', async (_, shocks) => {
     await ShockHubController.trigger(
       s.type,
       s.id,
-      s.duration ?? 300
+      s.duration ?? 300,
+      {
+        intensity: s.overrideIntensity ? s.intensity : undefined,
+        source: typeof s.source === 'string' ? s.source : undefined
+      }
     );
   }
   return true;
@@ -399,6 +416,8 @@ ipcMain.handle('shockhub:emergencyStop', async () => {
   ShockHubController.emergencyStop();
   return true;
 });
+
+ipcMain.handle('voice:getModelUrl', () => VoiceModel.getModelUrl());
 
 ipcMain.handle('shockhub:list', () => {
   return ShockHubController.shockerList();
@@ -415,4 +434,5 @@ ipcMain.handle('osc:status', () => {
 app.on('before-quit', () => {
   console.info('[main] before-quit');
   OscQuery.stopOscQuery();
+  VoiceModel.stop();
 });
