@@ -2,8 +2,9 @@
 (function() {
   let config = {
     enabled: false,
-    source: 'loopback', // 'loopback' (desktop/VRChat audio) or 'device'
+    source: 'loopback', // 'loopback' (whole system audio), 'apps' (chosen processes) or 'device'
     deviceId: '',
+    appKeys: [],
     triggers: []
   };
 
@@ -18,7 +19,11 @@
   let starting = null;
   let haltedByEmergency = false;
   const lastFiredAt = new Map();
-  let firedThisUtterance = new Set();
+  let firedThisUtterance = new Map(); // streamId -> Set(trigger ids)
+  const appRecognizers = new Map(); // streamId -> recognizer (per-application capture)
+  let unsubscribePcm = null;
+  let appCaptureActive = false;
+  let unsubscribeAppStatus = null;
   const transcriptListeners = [];
   const statusListeners = [];
   const fireListeners = [];
@@ -105,21 +110,53 @@
     })));
   }
 
-  function handleText(text, isFinal) {
+  function handleText(text, isFinal, streamId = 'main') {
     if (!text) return;
-    emit(transcriptListeners, { text, final: isFinal });
+    emit(transcriptListeners, { text, final: isFinal, streamId });
     if (!running || haltedByEmergency) return;
 
+    if (!firedThisUtterance.has(streamId)) firedThisUtterance.set(streamId, new Set());
+    const fired = firedThisUtterance.get(streamId);
     const matches = window.voiceMatcher.findMatches(text, config.triggers);
     for (const trig of matches) {
-      if (firedThisUtterance.has(trig.id)) continue;
-      firedThisUtterance.add(trig.id);
+      if (fired.has(trig.id)) continue;
+      fired.add(trig.id);
       fireTrigger(trig, text).catch((error) => {
         console.error('[voice] trigger failed', error);
         setStatus('error', error?.message || 'trigger failed');
       });
     }
-    if (isFinal) firedThisUtterance = new Set();
+    if (isFinal) firedThisUtterance.delete(streamId);
+  }
+
+  function makeRecognizer(sampleRate, streamId) {
+    const rec = new model.KaldiRecognizer(sampleRate);
+    rec.on('result', (m) => handleText(m?.result?.text || '', true, streamId));
+    rec.on('partialresult', (m) => handleText(m?.result?.partial || '', false, streamId));
+    return rec;
+  }
+
+  async function startAppCapture() {
+    const keys = Array.isArray(config.appKeys) ? config.appKeys : [];
+    if (!keys.length) throw new Error('Pick at least one application to listen to');
+    unsubscribePcm = window.api.onVoicePcm(({ streamId, samples }) => {
+      if (!running) return;
+      let rec = appRecognizers.get(streamId);
+      if (!rec) {
+        rec = makeRecognizer(16000, streamId);
+        appRecognizers.set(streamId, rec);
+      }
+      try { rec.acceptWaveformFloat(samples, 16000); } catch {}
+    });
+    unsubscribeAppStatus = window.api.onVoiceAppStatus(({ streams, apps }) => {
+      if (!running) return;
+      setStatus('listening', streams
+        ? `listening to ${apps.join(', ')} (${streams} stream${streams === 1 ? '' : 's'})`
+        : 'waiting for selected applications to play audio...');
+    });
+    appCaptureActive = true;
+    const res = await window.api.voiceStartApps(keys);
+    if (!res?.ok) throw new Error(res?.error || 'Per-application capture failed');
   }
 
   async function startListening() {
@@ -130,11 +167,15 @@
         haltedByEmergency = false;
         await ensureModel();
         setStatus('starting', 'opening audio...');
+        if (config.source === 'apps') {
+          running = true;
+          await startAppCapture();
+          setStatus('listening', 'listening to selected applications');
+          return true;
+        }
         mediaStream = await openStream();
         audioContext = new AudioContext();
-        recognizer = new model.KaldiRecognizer(audioContext.sampleRate);
-        recognizer.on('result', (m) => handleText(m?.result?.text || '', true));
-        recognizer.on('partialresult', (m) => handleText(m?.result?.partial || '', false));
+        recognizer = makeRecognizer(audioContext.sampleRate, 'main');
 
         sourceNode = audioContext.createMediaStreamSource(mediaStream);
         processorNode = audioContext.createScriptProcessor(4096, 1, 1);
@@ -175,15 +216,24 @@
     try { mediaStream?.getTracks().forEach((t) => t.stop()); } catch {}
     try { audioContext?.close(); } catch {}
     recognizer = null; sourceNode = null; processorNode = null; mediaStream = null; audioContext = null;
-    firedThisUtterance = new Set();
+    try { unsubscribePcm?.(); } catch {}
+    try { unsubscribeAppStatus?.(); } catch {}
+    unsubscribePcm = null; unsubscribeAppStatus = null;
+    if (appCaptureActive) window.api?.voiceStopApps?.().catch(() => {});
+    appCaptureActive = false;
+    appRecognizers.forEach((r) => { try { r.remove(); } catch {} });
+    appRecognizers.clear();
+    firedThisUtterance = new Map();
     setStatus('stopped', reason);
   }
 
   async function apply() {
     if (config.enabled) {
-      const needsRestart = running && (config.source !== apply.lastSource || config.deviceId !== apply.lastDevice);
+      const appsKey = (config.appKeys || []).slice().sort().join('|');
+      const needsRestart = running && (config.source !== apply.lastSource
+        || config.deviceId !== apply.lastDevice || appsKey !== apply.lastApps);
       if (needsRestart) stopListening('restarting');
-      apply.lastSource = config.source; apply.lastDevice = config.deviceId;
+      apply.lastSource = config.source; apply.lastDevice = config.deviceId; apply.lastApps = appsKey;
       return startListening();
     }
     stopListening();
@@ -200,6 +250,7 @@
       stopListening('halted by emergency stop');
     },
     isRunning: () => running,
+    listApps: () => window.api.voiceListApps(),
     async listInputDevices() {
       const devices = await navigator.mediaDevices.enumerateDevices();
       return devices.filter((d) => d.kind === 'audioinput');

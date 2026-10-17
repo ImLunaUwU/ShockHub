@@ -6,6 +6,19 @@ contextBridge.exposeInMainWorld('api', {
   control: (shocks) => ipcRenderer.invoke('shockhub:control', shocks),
   emergencyStop: () => ipcRenderer.invoke('shockhub:emergencyStop'),
   getLeagueLiveData: () => ipcRenderer.invoke('league:getLiveData'),
+  voiceListApps: () => ipcRenderer.invoke('voice:listApps'),
+  voiceStartApps: (keys) => ipcRenderer.invoke('voice:startApps', keys),
+  voiceStopApps: () => ipcRenderer.invoke('voice:stopApps'),
+  onVoicePcm: (fn) => {
+    const handler = (_e, payload) => fn(payload);
+    ipcRenderer.on('voice:pcm', handler);
+    return () => ipcRenderer.removeListener('voice:pcm', handler);
+  },
+  onVoiceAppStatus: (fn) => {
+    const handler = (_e, payload) => fn(payload);
+    ipcRenderer.on('voice:appStatus', handler);
+    return () => ipcRenderer.removeListener('voice:appStatus', handler);
+  },
   voiceGetModelUrl: () => ipcRenderer.invoke('voice:getModelUrl'),
   getOscStatus: () => ipcRenderer.invoke('osc:status'),
   getActionLogs: () => ipcRenderer.invoke('logs:getActions'),

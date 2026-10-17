@@ -8,14 +8,14 @@ ShockHub is a sleek desktop shock-control hub built for speed, style, and chaos-
 
 - **One dashboard, full control** — OpenShock + PiShock in one place
 - **Snappy manual actions** — Shock, Vibrate, Sound, Stop, presets, shortcuts
-- **Game-aware integrations** — VRChat, Arena Breakout Infinite, League live hooks
+- **Game-aware integrations** — VRChat and League live hooks, plus offline voice triggers
 - **Clean dark UI** — minimal clutter, fast workflows, readable debug tooling
 
 ## Features
 
 ### Control System
 
-- Combined controls with per-shocker targeting
+- Combined controls with per-shocker targeting (shared shocker picker)
 - Intensity + duration sliders
 - Quick presets (`Light`, `Medium`, `Heavy`)
 - Instant emergency stop
@@ -29,19 +29,31 @@ ShockHub is a sleek desktop shock-control hub built for speed, style, and chaos-
 ### Integrations
 
 - **VRChat** via OSCQuery/OSC parameter mapping
-- **Arena Breakout Infinite** vision integration
 - **League of Legends** local live-client data (`https://127.0.0.1:2999`)
-- **Voice Triggers**: offline speech-to-text (Vosk, English) listens to what other players say and fires actions on your own phrases
-  - Audio source: system audio (Windows loopback, or a PulseAudio/PipeWire monitor on Linux) or any input device (mic / virtual cable)
-  - Per-phrase action (Shock / Vibrate / Sound), target shockers, intensity, duration, cooldown, whole-word or contains matching
-  - Case- and punctuation-insensitive matching, live transcript, fired triggers in the action log, stops on emergency stop
-  - Ships with an example `good girl` → light Vibrate you can edit or delete
-  - The ~40 MB speech model is bundled in installers (`npm run fetch-model` downloads it for dev builds)
+
+### Voice Triggers
+
+Own **Voice Triggers** tab. Offline speech-to-text (Vosk, English) listens to audio and fires actions when your phrases are heard.
+
+- Audio source (pick one):
+  - **Whole system audio**: Windows loopback, or a PulseAudio/PipeWire monitor on Linux
+  - **Selected applications**: one or more processes from a searchable list, captured on their own
+    (Windows 10 2004+ process loopback; Linux PulseAudio/PipeWire per-stream monitor via `parec`)
+  - **Input device**: mic / virtual cable
+- Per-phrase action (Shock / Vibrate / Sound), target shockers, intensity, duration, cooldown, whole-word or contains matching
+- Case- and punctuation-insensitive matching, live transcript, fired triggers in the action log, stops on emergency stop
+- Ships with an example `good girl` → light Vibrate you can edit or delete
+- The ~40 MB speech model is bundled in installers (`npm run fetch-model` downloads it for dev builds)
+
+### Shocker Picker
+
+Everywhere shockers are chosen (manual controls, League, each voice trigger) uses the same picker:
+chips grouped by provider/hub with All / None / Invert. For integrations an empty selection means *all shockers*.
 
 ### Platforms
 
 - Windows: Squirrel installer (`npm run make:win`)
-- Linux: AppImage + `.deb` (`npm run make:linux`); League/Arena hooks are Windows games and simply wait if unreachable
+- Linux: AppImage + `.deb` (`npm run make:linux`); the League hook targets a Windows game and simply waits if unreachable
 
 ### Logs & Debug
 

@@ -1,18 +1,5 @@
 const list = document.getElementById('shockers');
 
-// new arena breakout controls
-const arenaEnabled = document.getElementById('arenaEnabled');
-const arenaSensitivity = document.getElementById('arenaSensitivity');
-const arenaMinIntensity = document.getElementById('arenaMinIntensity');
-const arenaMaxIntensity = document.getElementById('arenaMaxIntensity');
-const arenaDuration = document.getElementById('arenaDuration');
-const arenaFocusX = document.getElementById('arenaFocusX');
-const arenaFocusY = document.getElementById('arenaFocusY');
-const arenaFocusW = document.getElementById('arenaFocusW');
-const arenaFocusH = document.getElementById('arenaFocusH');
-const arenaPickFocus = document.getElementById('arenaPickFocus');
-const arenaFullFocus = document.getElementById('arenaFullFocus');
-const arenaStart = document.getElementById('arenaStart');
 const leagueEnabled = document.getElementById('leagueEnabled');
 const leagueSensitivity = document.getElementById('leagueSensitivity');
 const leagueMinIntensity = document.getElementById('leagueMinIntensity');
@@ -42,17 +29,6 @@ const pishockApiKeyInput = document.getElementById('pishockApiKey');
 const pishockScriptNameInput = document.getElementById('pishockScriptName');
 const pishockShareCodesInput = document.getElementById('pishockShareCodes');
 
-const ARENA_LIMBS = ['head','thorax','stomach','leftArm','rightArm','leftLeg','rightLeg'];
-const DEFAULT_LIMB_CONFIGS = {
-  head: { x: 70, y: 820, size: 1 },
-  thorax: { x: 70, y: 850, size: 1 },
-  stomach: { x: 70, y: 885, size: 1 },
-  leftArm: { x: 40, y: 865, size: 1 },
-  rightArm: { x: 100, y: 865, size: 1 },
-  leftLeg: { x: 55, y: 935, size: 1 },
-  rightLeg: { x: 85, y: 935, size: 1 }
-};
-
 const DEFAULT_LEAGUE_CONFIG = {
   enabled: false,
   threshold: 12,
@@ -79,6 +55,7 @@ const DEFAULT_VOICE_CONFIG = {
   enabled: false,
   source: 'loopback',
   deviceId: '',
+  appKeys: [],
   triggers: [
     { ...DEFAULT_VOICE_TRIGGER, id: 'default-good-girl', phrase: 'good girl', action: 'Vibrate', intensity: 20, duration: 1000 }
   ]
@@ -91,28 +68,6 @@ const DEFAULT_PISHOCK_CONFIG = {
   shareCodes: []
 };
 
-const previewState = {
-  captureWidth: 1920,
-  captureHeight: 1080,
-  selecting: false,
-  dragStart: null,
-  dragRect: null
-};
-
-const latestFrameCanvas = document.createElement('canvas');
-const latestFrameCtx = latestFrameCanvas.getContext('2d');
-
-const pickerState = {
-  popup: null,
-  timer: null,
-  mode: 'focus',
-  limb: null,
-  dragStart: null,
-  dragRect: null,
-  sourceRect: null,
-  displayWidth: 0,
-  displayHeight: 0
-};
 
 let shockers = [];
 let selected = new Set();
@@ -192,11 +147,24 @@ function scheduleVRAutoSave() {
   }, 350);
 }
 
+let controlPicker = null;
+function renderControlPicker() {
+  const el = document.getElementById('controlPicker');
+  if (!el || !window.ShockerPicker) return;
+  controlPicker ||= window.ShockerPicker.create(el, {
+    emptyMeansAll: false,
+    onChange: (ids) => {
+      selected = new Set(ids);
+      render();
+      persistSelectedShockers();
+    }
+  });
+  controlPicker.setShockers(shockers, currentProvider());
+  controlPicker.setSelected([...selected]);
+}
+
 function updateSelectedCount() {
-  const el = document.getElementById('selectedCount');
-  if (!el) return;
-  const count = selected.size;
-  el.textContent = `${count} selected`;
+  controlPicker?.setSelected([...selected]);
 }
 
 function setControlButtonsDisabled(disabled) {
@@ -888,423 +856,6 @@ async function load() {
   leagueMinIntensityLabel.textContent = leagueMinIntensity.value;
   leagueMaxIntensityLabel.textContent = leagueMaxIntensity.value;
 
-  // ---- Arena Breakout Infinite config ----
-  arenaEnabled.checked = appConfig.arenaBreakout?.enabled || false;
-  arenaSensitivity.value = appConfig.arenaBreakout?.threshold || 50;
-  arenaMinIntensity.value = appConfig.arenaBreakout?.minIntensity || 1;
-  arenaMaxIntensity.value = appConfig.arenaBreakout?.maxIntensity || 100;
-  arenaDuration.value = appConfig.arenaBreakout?.duration || 300;
-  const focus = appConfig.arenaBreakout?.focusArea || { x: 0, y: 0, width: 1920, height: 1080 };
-  arenaFocusX.value = focus.x;
-  arenaFocusY.value = focus.y;
-  arenaFocusW.value = focus.width;
-  arenaFocusH.value = focus.height;
-  // update the label texts if present
-  arenaMinIntensity.nextElementSibling.textContent = arenaMinIntensity.value;
-  arenaMaxIntensity.nextElementSibling.textContent = arenaMaxIntensity.value;
-
-  // slider label updates
-  arenaMinIntensity.oninput = () => arenaMinIntensity.nextElementSibling.textContent = arenaMinIntensity.value;
-  arenaMaxIntensity.oninput = () => arenaMaxIntensity.nextElementSibling.textContent = arenaMaxIntensity.value;
-
-  function getFocusFromInputs() {
-    const raw = {
-      x: Math.max(0, Number(arenaFocusX.value) || 0),
-      y: Math.max(0, Number(arenaFocusY.value) || 0),
-      width: Math.max(1, Number(arenaFocusW.value) || previewState.captureWidth),
-      height: Math.max(1, Number(arenaFocusH.value) || previewState.captureHeight)
-    };
-
-    const maxW = Math.max(1, previewState.captureWidth);
-    const maxH = Math.max(1, previewState.captureHeight);
-    const x = Math.min(raw.x, maxW - 1);
-    const y = Math.min(raw.y, maxH - 1);
-    const width = Math.min(raw.width, maxW - x);
-    const height = Math.min(raw.height, maxH - y);
-
-    return { x, y, width: Math.max(1, width), height: Math.max(1, height) };
-  }
-
-  function setFocusInputs(rect) {
-    arenaFocusX.value = Math.round(rect.x);
-    arenaFocusY.value = Math.round(rect.y);
-    arenaFocusW.value = Math.round(rect.width);
-    arenaFocusH.value = Math.round(rect.height);
-  }
-
-  function pushFocusToRuntime() {
-    appConfig.arenaBreakout.focusArea = getFocusFromInputs();
-    window.arenaBreakout?.update(appConfig.arenaBreakout);
-    saveArena();
-  }
-
-  function getPickerSourceRect(mode) {
-    if (mode === 'limb') {
-      return getFocusFromInputs();
-    }
-    return {
-      x: 0,
-      y: 0,
-      width: previewState.captureWidth,
-      height: previewState.captureHeight
-    };
-  }
-
-  function stopPicker() {
-    if (pickerState.timer) {
-      clearInterval(pickerState.timer);
-      pickerState.timer = null;
-    }
-    if (pickerState.popup && !pickerState.popup.closed) {
-      pickerState.popup.close();
-    }
-    pickerState.popup = null;
-    pickerState.dragStart = null;
-    pickerState.dragRect = null;
-    pickerState.sourceRect = null;
-    pickerState.displayWidth = 0;
-    pickerState.displayHeight = 0;
-  }
-
-  function applyPickerSelection() {
-    if (!pickerState.dragRect || !pickerState.sourceRect) return;
-
-    const rect = {
-      x: Math.round(pickerState.dragRect.x),
-      y: Math.round(pickerState.dragRect.y),
-      width: Math.max(1, Math.round(pickerState.dragRect.width)),
-      height: Math.max(1, Math.round(pickerState.dragRect.height))
-    };
-
-    if (pickerState.mode === 'focus') {
-      setFocusInputs(rect);
-      pushFocusToRuntime();
-      return;
-    }
-
-    if (pickerState.mode === 'limb' && pickerState.limb) {
-      const row = document.querySelector(`.arena-limb-row[data-limb="${pickerState.limb}"]`);
-      if (!row) return;
-      row.querySelector('.limb-x').value = rect.x;
-      row.querySelector('.limb-y').value = rect.y;
-      row.querySelector('.limb-size').value = Math.max(1, Math.round(Math.max(rect.width, rect.height)));
-
-      appConfig.arenaBreakout.limbConfigs = gatherArenaLimbConfig();
-      window.arenaBreakout?.update(appConfig.arenaBreakout);
-      saveArena();
-    }
-  }
-
-  function drawPickerFrame() {
-    if (!pickerState.popup || pickerState.popup.closed) {
-      stopPicker();
-      return;
-    }
-    if (!latestFrameCanvas.width || !latestFrameCanvas.height) return;
-
-    const pickerCanvas = pickerState.popup.document.getElementById('picker-canvas');
-    const pickerHint = pickerState.popup.document.getElementById('picker-hint');
-    if (!pickerCanvas) return;
-
-    pickerState.sourceRect = getPickerSourceRect(pickerState.mode);
-
-    const availableW = Math.max(200, (pickerState.popup.innerWidth || 1200) - 28);
-    const availableH = Math.max(160, (pickerState.popup.innerHeight || 900) - 180);
-    const scale = Math.min(
-      availableW / pickerState.sourceRect.width,
-      availableH / pickerState.sourceRect.height
-    );
-    const displayWidth = Math.max(1, Math.round(pickerState.sourceRect.width * scale));
-    const displayHeight = Math.max(1, Math.round(pickerState.sourceRect.height * scale));
-
-    if (pickerCanvas.width !== displayWidth || pickerCanvas.height !== displayHeight) {
-      pickerCanvas.width = displayWidth;
-      pickerCanvas.height = displayHeight;
-      pickerState.displayWidth = displayWidth;
-      pickerState.displayHeight = displayHeight;
-    }
-
-    const pctx = pickerCanvas.getContext('2d');
-    pctx.clearRect(0, 0, pickerCanvas.width, pickerCanvas.height);
-    pctx.drawImage(
-      latestFrameCanvas,
-      pickerState.sourceRect.x,
-      pickerState.sourceRect.y,
-      pickerState.sourceRect.width,
-      pickerState.sourceRect.height,
-      0,
-      0,
-      pickerCanvas.width,
-      pickerCanvas.height
-    );
-
-    if (pickerState.mode === 'focus') {
-      pickerHint.textContent = 'Drag a rectangle over the monitor/game area, then click Apply.';
-    } else {
-      pickerHint.textContent = `Drag a small box on ${pickerState.limb} to set location and size.`;
-    }
-
-    if (pickerState.dragRect) {
-      pctx.strokeStyle = '#22c55e';
-      pctx.lineWidth = 2;
-      pctx.strokeRect(
-        (pickerState.dragRect.x / pickerState.sourceRect.width) * pickerCanvas.width,
-        (pickerState.dragRect.y / pickerState.sourceRect.height) * pickerCanvas.height,
-        (pickerState.dragRect.width / pickerState.sourceRect.width) * pickerCanvas.width,
-        (pickerState.dragRect.height / pickerState.sourceRect.height) * pickerCanvas.height
-      );
-    }
-  }
-
-  function openPicker(mode, limb = null) {
-    if (!latestFrameCanvas.width || !latestFrameCanvas.height) {
-      alert('Start capture first so a frame is available.');
-      return;
-    }
-
-    stopPicker();
-
-    pickerState.mode = mode;
-    pickerState.limb = limb;
-    pickerState.dragStart = null;
-    pickerState.dragRect = mode === 'focus'
-      ? { ...getFocusFromInputs() }
-      : (() => {
-          const cfg = appConfig.arenaBreakout?.limbConfigs?.[limb] || DEFAULT_LIMB_CONFIGS[limb];
-          const size = Math.max(1, Number(cfg.size) || 1);
-          return { x: cfg.x, y: cfg.y, width: size, height: size };
-        })();
-
-    const title = mode === 'focus' ? 'Pick Focus Area' : `Pick ${limb} Area`;
-    const popup = window.open('', 'arena-picker', 'width=1280,height=920');
-    if (!popup) {
-      alert('Popup blocked. Please allow popups for this app window.');
-      return;
-    }
-
-    popup.document.write(`<!DOCTYPE html><html><head><title>${title}</title><style>
-      body{margin:0;background:#111;color:#e6e6eb;font-family:system-ui;padding:14px}
-      #picker-canvas{border:1px solid #444;cursor:crosshair;display:block;max-width:100%}
-      .row{display:flex;gap:8px;align-items:center;margin-top:10px}
-      button{background:#3b82f6;border:none;border-radius:6px;color:white;padding:7px 12px;cursor:pointer}
-      button.secondary{background:#555}
-      #picker-hint{opacity:.8;font-size:13px;margin-top:8px}
-    </style></head><body>
-      <h3 style="margin:0 0 8px 0">${title}</h3>
-      <div id="picker-hint">Loading frame…</div>
-      <canvas id="picker-canvas"></canvas>
-      <div class="row">
-        <button id="picker-apply">Apply</button>
-        <button id="picker-cancel" class="secondary">Cancel</button>
-      </div>
-    </body></html>`);
-    popup.document.close();
-
-    pickerState.popup = popup;
-
-    const pickerCanvas = popup.document.getElementById('picker-canvas');
-    const toSource = (clientX, clientY) => {
-      const rect = pickerCanvas.getBoundingClientRect();
-      const px = Math.max(0, Math.min(rect.width, clientX - rect.left));
-      const py = Math.max(0, Math.min(rect.height, clientY - rect.top));
-      return {
-        x: (px / rect.width) * pickerState.sourceRect.width,
-        y: (py / rect.height) * pickerState.sourceRect.height
-      };
-    };
-
-    pickerCanvas.onmousedown = (event) => {
-      const point = toSource(event.clientX, event.clientY);
-      pickerState.dragStart = point;
-      pickerState.dragRect = { x: point.x, y: point.y, width: 1, height: 1 };
-    };
-    pickerCanvas.onmousemove = (event) => {
-      if (!pickerState.dragStart) return;
-      const point = toSource(event.clientX, event.clientY);
-      const x = Math.min(pickerState.dragStart.x, point.x);
-      const y = Math.min(pickerState.dragStart.y, point.y);
-      const width = Math.max(1, Math.abs(point.x - pickerState.dragStart.x));
-      const height = Math.max(1, Math.abs(point.y - pickerState.dragStart.y));
-      pickerState.dragRect = { x, y, width, height };
-    };
-    pickerCanvas.onmouseup = () => {
-      pickerState.dragStart = null;
-    };
-
-    popup.document.getElementById('picker-apply').onclick = () => {
-      applyPickerSelection();
-      stopPicker();
-    };
-    popup.document.getElementById('picker-cancel').onclick = () => {
-      stopPicker();
-    };
-    popup.onbeforeunload = () => stopPicker();
-
-    pickerState.timer = setInterval(drawPickerFrame, 33);
-    drawPickerFrame();
-  }
-
-  [arenaFocusX, arenaFocusY, arenaFocusW, arenaFocusH].forEach(el => {
-    el.onchange = pushFocusToRuntime;
-  });
-
-  [arenaSensitivity, arenaMinIntensity, arenaMaxIntensity, arenaDuration].forEach(el => {
-    el.onchange = () => saveArena();
-  });
-
-  arenaPickFocus.onclick = () => {
-    openPicker('focus');
-  };
-
-  arenaFullFocus.onclick = () => {
-    const rect = {
-      x: 0,
-      y: 0,
-      width: previewState.captureWidth,
-      height: previewState.captureHeight
-    };
-    setFocusInputs(rect);
-    pushFocusToRuntime();
-  };
-
-  window.pickArenaLimb = (limb) => openPicker('limb', limb);
-
-  // checkbox enable toggles capture as well
-  arenaEnabled.onchange = async () => {
-    if (arenaEnabled.checked) {
-      try {
-        await window.arenaBreakout?.start();
-        arenaStart.textContent = 'Stop Capture';
-        updateStatus('capturing');
-        await saveArena();
-      } catch (err) {
-        updateStatus('capture failed');
-      }
-    } else {
-      window.arenaBreakout?.stop();
-      arenaStart.textContent = 'Start Capture';
-      updateStatus('not capturing');
-      await saveArena();
-    }
-  };
-
-  const statusEl = document.getElementById('arena-status');
-  function updateStatus(txt) { if (statusEl) statusEl.textContent = txt; }
-
-  // wire up start button
-  function setButtons(capturing) {
-    arenaStart.textContent = capturing ? 'Stop Capture' : 'Start Capture';
-  }
-
-  arenaStart.onclick = async () => {
-    if (arenaStart.textContent === 'Start Capture') {
-      try {
-        await window.arenaBreakout?.start();
-        arenaEnabled.checked = true;
-        updateStatus('capturing');
-        setButtons(true);
-        await saveArena();
-      } catch (err) {
-        updateStatus('capture failed: ' + err.message);
-        setButtons(false);
-        console.error(err);
-      }
-    } else {
-      window.arenaBreakout?.stop();
-      arenaEnabled.checked = false;
-      updateStatus('not capturing');
-      setButtons(false);
-      await saveArena();
-    }
-  };
-  // register debug listener
-  window.arenaBreakout?.onDebug((sampleMap, canvas) => {
-    const preview = document.getElementById('arena-preview');
-    if (canvas) {
-      latestFrameCanvas.width = canvas.width;
-      latestFrameCanvas.height = canvas.height;
-      latestFrameCtx.drawImage(canvas, 0, 0);
-    }
-
-    if (preview && canvas) {
-      const pctx = preview.getContext('2d');
-      previewState.captureWidth = canvas.width;
-      previewState.captureHeight = canvas.height;
-      const focusRect = getFocusFromInputs();
-      const scaleX = preview.width / focusRect.width;
-      const scaleY = preview.height / focusRect.height;
-      pctx.clearRect(0, 0, preview.width, preview.height);
-      pctx.drawImage(
-        canvas,
-        focusRect.x,
-        focusRect.y,
-        focusRect.width,
-        focusRect.height,
-        0,
-        0,
-        preview.width,
-        preview.height
-      );
-
-      pctx.strokeStyle = '#22c55e';
-      pctx.lineWidth = 2;
-      pctx.strokeRect(1, 1, preview.width - 2, preview.height - 2);
-
-      // draw picked limb sample areas on top of preview
-      ARENA_LIMBS.forEach((limb) => {
-        const cfg = appConfig.arenaBreakout?.limbConfigs?.[limb] || DEFAULT_LIMB_CONFIGS[limb];
-        const size = Math.max(1, Number(cfg?.size) || 1);
-        const px = (Number(cfg?.x) || 0) * scaleX;
-        const py = (Number(cfg?.y) || 0) * scaleY;
-        const pw = Math.max(2, size * scaleX);
-        const ph = Math.max(2, size * scaleY);
-
-        const state = sampleMap?.[limb]?.state || 'neutral';
-        const color = state === 'damage' ? '#ef4444' : state === 'healing' ? '#22c55e' : '#60a5fa';
-
-        pctx.strokeStyle = color;
-        pctx.lineWidth = 1.5;
-        pctx.strokeRect(px, py, pw, ph);
-
-        pctx.fillStyle = color;
-        pctx.font = '10px system-ui';
-        pctx.fillText(limb.slice(0, 2).toUpperCase(), px + 2, py - 2 < 10 ? py + 10 : py - 2);
-      });
-    }
-
-    const circlesContainer = document.getElementById('arena-circles');
-    if (!circlesContainer) return;
-
-    let circles = circlesContainer.querySelectorAll('.limb-chip');
-    if (circles.length === 0) {
-      // create circle elements once
-      circlesContainer.innerHTML = '';
-      Object.keys(sampleMap).forEach((limb) => {
-        const chip = document.createElement('div');
-        chip.className = 'limb-chip';
-        chip.innerHTML = `<div class="limb"></div><div class="limb-name">${limb}</div>`;
-        circlesContainer.appendChild(chip);
-      });
-      circles = circlesContainer.querySelectorAll('.limb-chip');
-    }
-
-    let idx = 0;
-    Object.entries(sampleMap).forEach(([limb, sample]) => {
-      const chip = circles[idx++];
-      const div = chip.querySelector('.limb');
-      const stateText = sample?.state || 'neutral';
-      chip.querySelector('.limb-name').textContent = `${limb} (${stateText})`;
-      const r = Math.min(255, Math.max(0, Math.round(sample?.r ?? 0)));
-      const g = Math.min(255, Math.max(0, Math.round(sample?.g ?? 0)));
-      const b = Math.min(255, Math.max(0, Math.round(sample?.b ?? 0)));
-      div.style.background = `rgb(${r},${g},${b})`;
-      div.title = `${limb}: rgb(${r}, ${g}, ${b})`;
-      div.textContent = limb.slice(0, 2).toUpperCase();
-      const luminance = (r * 0.299) + (g * 0.587) + (b * 0.114);
-      div.style.color = luminance > 140 ? '#000' : '#fff';
-    });
-  });
-
   leagueSensitivity.oninput = () => {
     leagueSensitivityLabel.textContent = leagueSensitivity.value;
   };
@@ -1319,8 +870,7 @@ async function load() {
     leagueSensitivity,
     leagueMinIntensity,
     leagueMaxIntensity,
-    leagueDuration,
-    leagueMapping
+    leagueDuration
   ].forEach((el) => {
     el.onchange = () => saveLeague();
   });
@@ -1393,23 +943,6 @@ async function load() {
   await renderActionLogs();
   await activateTab(appConfig.ui.activeTab || 'control', false);
 
-  if (window.arenaBreakout) {
-    try {
-      window.arenaBreakout.init(appConfig.arenaBreakout || {});
-    } catch (err) {
-      console.error('initial capture failed', err);
-      updateStatus('capture failed: ' + err.message);
-    }
-  }
-
-  if (arenaEnabled.checked) {
-    updateStatus('capturing');
-    setButtons(true);
-  } else {
-    updateStatus('not capturing');
-    setButtons(false);
-  }
-
   if (leagueEnabled.checked) {
     if (leagueStatus) leagueStatus.textContent = 'hooked';
     leagueStart.textContent = 'Stop Hook';
@@ -1439,7 +972,10 @@ async function refreshShockers(silent = false) {
     const configChanged = ensureConfigShockers(appConfig);
 
     const previousSelected = Array.from(appConfig.ui.selectedShockerIds || []);
-    const filteredSelected = previousSelected.filter(id => shockers.some(s => s.id === id));
+    // Keep saved selections when the provider returns nothing (offline / bad key) instead of wiping them.
+    const filteredSelected = shockers.length
+      ? previousSelected.filter(id => shockers.some(s => s.id === id))
+      : previousSelected;
     selected = new Set(filteredSelected);
 
     const selectedChanged =
@@ -1455,12 +991,10 @@ async function refreshShockers(silent = false) {
     }
 
     render();
-    updateSelectedCount();
+    renderControlPicker();
     renderVRShockers();
     renderLeagueMapping();
     renderVoiceTriggers();
-    renderArenaMapping();
-    renderArenaLimbConfig();
 
     if (!silent) {
       const count = shockers.length;
@@ -1495,22 +1029,7 @@ async function loadAppConfig() {
   appConfig.ui.activeTab ??= 'control';
   appConfig.vrchat ??= { enabled: false, prefix: 'openshock' };
   appConfig.leagueOfLegends ??= { ...DEFAULT_LEAGUE_CONFIG };
-  appConfig.arenaBreakout ??= {
-    enabled: false,
-    threshold: 50,
-    minIntensity: 1,
-    maxIntensity: 100,
-    duration: 300,
-    focusArea: { x: 0, y: 0, width: 1920, height: 1080 },
-    limbConfigs: {},
-    limbMap: {}
-  };
-  delete appConfig.arenaBreakout.screenIndex;
-  appConfig.arenaBreakout.focusArea ??= { x: 0, y: 0, width: 1920, height: 1080 };
-  appConfig.arenaBreakout.limbConfigs = {
-    ...DEFAULT_LIMB_CONFIGS,
-    ...(appConfig.arenaBreakout.limbConfigs || {})
-  };
+  delete appConfig.arenaBreakout; // integration removed; drop legacy key
   appConfig.leagueOfLegends = {
     ...DEFAULT_LEAGUE_CONFIG,
     ...(appConfig.leagueOfLegends || {})
@@ -1592,8 +1111,8 @@ function render() {
     row.className = 'shocker';
 
     row.innerHTML = `
-      <input type="checkbox" ${selected.has(s.id) ? 'checked' : ''} onchange="toggleSelect('${s.id}', this.checked)">
-      <strong>${s.name}</strong>
+      <span class="shocker-dot${selected.has(s.id) ? ' on' : ''}" title="${selected.has(s.id) ? 'Selected' : 'Not selected'}"></span>
+      <strong>${escapeHtml(s.name)}</strong>
       <div class="controls">
         <button data-control-action onclick="sendSingle('${s.id}','Shock')">Shock</button>
         <button data-control-action onclick="sendSingle('${s.id}','Vibrate')" class="secondary">Vib</button>
@@ -1749,37 +1268,10 @@ async function saveLeague() {
   appConfig.leagueOfLegends.maxIntensity = maxVal;
   appConfig.leagueOfLegends.duration = Math.max(100, Number(leagueDuration.value) || 300);
 
-  appConfig.leagueOfLegends.targetShockerIds = Array.from(leagueMapping.selectedOptions).map(o => o.value);
+  appConfig.leagueOfLegends.targetShockerIds = leaguePicker ? leaguePicker.getSelected() : (appConfig.leagueOfLegends.targetShockerIds || []);
 
   await window.api.setConfig(appConfig);
   window.leagueOfLegends?.update(appConfig.leagueOfLegends);
-}
-
-/* ===== Arena Breakout Config ===== */
-async function saveArena() {
-  appConfig.arenaBreakout ||= {};
-  appConfig.arenaBreakout.enabled = arenaEnabled.checked;
-  appConfig.arenaBreakout.threshold = +arenaSensitivity.value;
-  let minVal = +arenaMinIntensity.value;
-  let maxVal = +arenaMaxIntensity.value;
-  if (minVal > maxVal) [minVal, maxVal] = [maxVal, minVal];
-  appConfig.arenaBreakout.minIntensity = minVal;
-  appConfig.arenaBreakout.maxIntensity = maxVal;
-  appConfig.arenaBreakout.duration = +arenaDuration.value;
-  delete appConfig.arenaBreakout.screenIndex;
-  appConfig.arenaBreakout.focusArea = {
-    x: Math.max(0, Number(arenaFocusX.value) || 0),
-    y: Math.max(0, Number(arenaFocusY.value) || 0),
-    width: Math.max(1, Number(arenaFocusW.value) || previewState.captureWidth),
-    height: Math.max(1, Number(arenaFocusH.value) || previewState.captureHeight)
-  };
-  appConfig.arenaBreakout.limbConfigs = gatherArenaLimbConfig();
-  appConfig.arenaBreakout.limbMap = gatherArenaMapping();
-
-  await window.api.setConfig(appConfig);
-  if (window.arenaBreakout) {
-    window.arenaBreakout.update(appConfig.arenaBreakout);
-  }
 }
 
 /* ===== VR Shocker Config ===== */
@@ -1831,104 +1323,12 @@ function renderVRShockers() {
   });
 }
 
+let leaguePicker = null;
 function renderLeagueMapping() {
-  if (!leagueMapping) return;
-
-  const assigned = appConfig.leagueOfLegends?.targetShockerIds || [];
-  leagueMapping.innerHTML = '';
-
-  shockers.forEach((s) => {
-    const opt = document.createElement('option');
-    opt.value = s.id;
-    opt.textContent = s.name;
-    if (assigned.includes(s.id)) opt.selected = true;
-    leagueMapping.appendChild(opt);
-  });
-}
-
-/* ===== Arena mapping helpers ===== */
-function renderArenaMapping() {
-  const container = document.getElementById('arena-mapping');
-  if (!container) return;
-  container.innerHTML = '';
-
-  ARENA_LIMBS.forEach(limb => {
-    const row = document.createElement('div');
-    row.className = 'arena-mapping-row';
-    row.innerHTML = `
-      <label for="map-${limb}">${limb}</label>
-      <select id="map-${limb}" multiple size="3"></select>
-    `;
-    container.appendChild(row);
-
-    const select = row.querySelector('select');
-    select.onchange = () => saveArena();
-    shockers.forEach(s => {
-      const opt = document.createElement('option');
-      opt.value = s.id;
-      opt.textContent = s.name;
-      const assigned = appConfig.arenaBreakout?.limbMap?.[limb] || [];
-      if (assigned.includes(s.id)) opt.selected = true;
-      select.appendChild(opt);
-    });
-  });
-}
-
-/* ===== Arena Limb Config ===== */
-function renderArenaLimbConfig() {
-  const container = document.getElementById('arena-limb-config');
-  if (!container) return;
-  container.innerHTML = '';
-
-  ARENA_LIMBS.forEach(limb => {
-    const cfg = appConfig.arenaBreakout?.limbConfigs?.[limb] || DEFAULT_LIMB_CONFIGS[limb];
-    const row = document.createElement('div');
-    row.className = 'arena-limb-row';
-    row.dataset.limb = limb;
-    row.innerHTML = `
-      <label>${limb}</label>
-      <div class="limb-inputs">
-        <input type="number" class="limb-x" value="${cfg.x}" placeholder="X" title="X position">
-        <input type="number" class="limb-y" value="${cfg.y}" placeholder="Y" title="Y position">
-        <input type="number" class="limb-size" value="${cfg.size}" min="1" max="20" title="Capture size (pixels)">
-        <button type="button" class="secondary limb-pick" onclick="pickArenaLimb('${limb}')">Pick</button>
-      </div>
-    `;
-    row.querySelector('.limb-x').onchange = () => saveArena();
-    row.querySelector('.limb-y').onchange = () => saveArena();
-    row.querySelector('.limb-size').onchange = () => saveArena();
-    container.appendChild(row);
-  });
-}
-
-function gatherArenaLimbConfig() {
-  const configs = {};
-  ARENA_LIMBS.forEach(limb => {
-    const row = document.querySelector(`.arena-limb-row[data-limb="${limb}"]`);
-    const def = DEFAULT_LIMB_CONFIGS[limb];
-    if (!row) {
-      configs[limb] = { ...def };
-      return;
-    }
-
-    configs[limb] = {
-      x: parseInt(row.querySelector('.limb-x')?.value, 10) || def.x,
-      y: parseInt(row.querySelector('.limb-y')?.value, 10) || def.y,
-      size: Math.max(1, parseInt(row.querySelector('.limb-size')?.value, 10) || def.size)
-    };
-  });
-  return configs;
-}
-
-function gatherArenaMapping() {
-  const map = {};
-  ARENA_LIMBS.forEach(limb => {
-    const select = document.getElementById(`map-${limb}`);
-    if (select) {
-      map[limb] = Array.from(select.selectedOptions).map(o => o.value);
-    }
-  });
-  return map;
+  if (!leagueMapping || !window.ShockerPicker) return;
+  leaguePicker ||= window.ShockerPicker.create(leagueMapping, { emptyMeansAll: true, onChange: () => saveLeague() });
+  leaguePicker.setShockers(shockers, currentProvider());
+  leaguePicker.setSelected(appConfig.leagueOfLegends?.targetShockerIds || []);
 }
 
 async function updateVR(id, key, value) {
@@ -1952,6 +1352,7 @@ async function activateTab(tabId, persist = true) {
   if (tabId === 'games') renderVRShockers();
   if (tabId === 'games') renderLeagueMapping();
   if (tabId === 'games') refreshOscStatus();
+  if (tabId === 'voice') renderVoiceTriggers();
   if (tabId === 'logs') await renderActionLogs({ refresh: true, force: true });
   if (tabId === 'debug') await renderDebugLogs({ refreshConsole: true, force: true });
   logDebug('Tab activated', { tabId, persist });
@@ -2028,27 +1429,40 @@ async function toggleGame(id) {
 
 /* ===== Voice triggers ===== */
 const voiceEnabled = document.getElementById('voiceEnabled');
-const voiceSource = document.getElementById('voiceSource');
 const voiceDevice = document.getElementById('voiceDevice');
 const voiceDeviceRow = document.getElementById('voiceDeviceRow');
+const voiceAppsRow = document.getElementById('voiceAppsRow');
+const voiceAppsList = document.getElementById('voiceAppsList');
+const voiceAppsFilter = document.getElementById('voiceAppsFilter');
+const voiceAppsSummary = document.getElementById('voiceAppsSummary');
+const voiceAppsHint = document.getElementById('voiceAppsHint');
 const voiceTriggersList = document.getElementById('voiceTriggers');
 const voiceStatusEl = document.getElementById('voiceStatus');
 const voiceTranscriptEl = document.getElementById('voiceTranscript');
 const voiceStartBtn = document.getElementById('voiceStart');
 let voiceUiBound = false;
 let voiceAutoSaveTimer = null;
+let voiceAppsCache = [];
 const voiceTranscriptLines = [];
+const voiceTriggerPickers = new Map();
 
 function newVoiceTriggerId() {
   return `vt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function currentVoiceSource() {
+  const checked = document.querySelector('input[name="voiceSource"]:checked');
+  return ['loopback', 'apps', 'device'].includes(checked?.value) ? checked.value : 'loopback';
 }
 
 function syncVoiceControls() {
   const cfg = appConfig.voiceTriggers;
   if (!cfg) return;
   if (voiceEnabled) voiceEnabled.checked = Boolean(cfg.enabled);
-  if (voiceSource) voiceSource.value = cfg.source === 'device' ? 'device' : 'loopback';
-  if (voiceDeviceRow) voiceDeviceRow.style.display = cfg.source === 'device' ? '' : 'none';
+  const src = ['loopback', 'apps', 'device'].includes(cfg.source) ? cfg.source : 'loopback';
+  document.querySelectorAll('input[name="voiceSource"]').forEach((r) => { r.checked = r.value === src; });
+  if (voiceDeviceRow) voiceDeviceRow.style.display = src === 'device' ? '' : 'none';
+  if (voiceAppsRow) voiceAppsRow.style.display = src === 'apps' ? '' : 'none';
   if (voiceStartBtn) voiceStartBtn.textContent = cfg.enabled ? 'Stop Listening' : 'Start Listening';
 }
 
@@ -2076,10 +1490,71 @@ async function refreshVoiceDevices() {
   }
 }
 
+async function refreshVoiceApps() {
+  if (!window.voiceTriggers) return;
+  if (voiceAppsSummary) voiceAppsSummary.textContent = 'loading applications...';
+  try {
+    const res = await window.voiceTriggers.listApps();
+    voiceAppsCache = Array.isArray(res?.apps) ? res.apps : [];
+    if (voiceAppsHint) {
+      voiceAppsHint.textContent = res?.error
+        ? res.error
+        : (res?.platform === 'linux'
+          ? 'Linux lists applications that currently have an audio stream (PulseAudio/PipeWire). Start audio in the app, then Refresh.'
+          : 'Captures only the chosen processes (and their child processes) via Windows process loopback. Requires Windows 10 2004 or newer.');
+    }
+  } catch (error) {
+    voiceAppsCache = [];
+    if (voiceAppsHint) voiceAppsHint.textContent = extractErrorMessage(error);
+  }
+  renderVoiceApps();
+}
+
+function renderVoiceApps() {
+  if (!voiceAppsList) return;
+  const selectedKeys = new Set(appConfig.voiceTriggers?.appKeys || []);
+  const query = (voiceAppsFilter?.value || '').trim().toLowerCase();
+  const known = new Set(voiceAppsCache.map((a) => a.key));
+  const rows = [
+    // Saved selections whose process isn't running right now stay visible so they can be removed.
+    ...[...selectedKeys].filter((k) => !known.has(k)).map((k) => ({ key: k, name: k, pids: [], titles: [], missing: true })),
+    ...voiceAppsCache
+  ]
+    .filter((a) => !query || a.name.toLowerCase().includes(query) || a.titles.some((t) => t.toLowerCase().includes(query)))
+    .sort((a, b) => (selectedKeys.has(b.key) - selectedKeys.has(a.key))
+      || ((b.titles.length > 0) - (a.titles.length > 0))
+      || a.name.localeCompare(b.name));
+
+  voiceAppsList.innerHTML = rows.length ? '' : '<div class="muted">No applications found.</div>';
+  rows.forEach((a) => {
+    const row = document.createElement('label');
+    row.className = `voice-app${selectedKeys.has(a.key) ? ' on' : ''}${a.missing ? ' missing' : ''}`;
+    const detail = a.missing ? 'not running' : (a.titles[0] || `${a.pids.length} process${a.pids.length === 1 ? '' : 'es'}`);
+    row.innerHTML = `
+      <input type="checkbox" ${selectedKeys.has(a.key) ? 'checked' : ''}>
+      <strong>${escapeHtml(a.name)}</strong>
+      <span class="voice-app-title">${escapeHtml(detail)}</span>
+    `;
+    row.querySelector('input').onchange = (event) => {
+      const keys = new Set(appConfig.voiceTriggers.appKeys || []);
+      event.target.checked ? keys.add(a.key) : keys.delete(a.key);
+      appConfig.voiceTriggers.appKeys = [...keys];
+      renderVoiceApps();
+      saveVoice(true);
+    };
+    voiceAppsList.appendChild(row);
+  });
+  const n = selectedKeys.size;
+  if (voiceAppsSummary) {
+    voiceAppsSummary.textContent = n ? `${n} application${n === 1 ? '' : 's'} selected` : 'No applications selected yet';
+  }
+}
+
 function renderVoiceTriggers() {
   if (!voiceTriggersList || !appConfig.voiceTriggers) return;
   const triggers = appConfig.voiceTriggers.triggers;
   voiceTriggersList.innerHTML = '';
+  voiceTriggerPickers.clear();
 
   if (!triggers.length) {
     voiceTriggersList.innerHTML = '<div class="muted">No phrases yet. Add one below.</div>';
@@ -2119,19 +1594,21 @@ function renderVoiceTriggers() {
           <input type="number" data-field="cooldownMs" min="0" max="3600" step="0.5" value="${(Number(trig.cooldownMs) || 0) / 1000}">
         </label>
       </div>
-      <div class="muted" style="margin-top:6px;">Shockers (none selected = all)</div>
-      <select data-field="targetShockerIds" multiple size="3" style="width:100%"></select>
+      <div class="voice-trigger-picker"></div>
     `;
 
-    const mapping = card.querySelector('[data-field="targetShockerIds"]');
-    const assigned = trig.targetShockerIds || [];
-    shockers.forEach((s) => {
-      const opt = document.createElement('option');
-      opt.value = s.id;
-      opt.textContent = s.name;
-      if (assigned.includes(s.id)) opt.selected = true;
-      mapping.appendChild(opt);
-    });
+    if (window.ShockerPicker) {
+      const picker = window.ShockerPicker.create(card.querySelector('.voice-trigger-picker'), {
+        emptyMeansAll: true,
+        selected: trig.targetShockerIds || [],
+        onChange: (ids) => {
+          trig.targetShockerIds = ids;
+          scheduleVoiceAutoSave();
+        }
+      });
+      picker.setShockers(shockers, currentProvider());
+      voiceTriggerPickers.set(trig.id, picker);
+    }
 
     card.addEventListener('input', (event) => {
       const field = event.target?.dataset?.field;
@@ -2169,8 +1646,8 @@ function updateVoiceTriggerField(trig, field, el, card) {
     card.querySelector('[data-label="duration"]').textContent = `${(trig.duration / 1000).toFixed(1)}s`;
   } else if (field === 'cooldownMs') {
     trig.cooldownMs = Math.round(clampValue(el.value, 0, 3600, 3, 1) * 1000);
-  } else if (field === 'targetShockerIds') {
-    trig.targetShockerIds = Array.from(el.selectedOptions).map((o) => o.value);
+  } else {
+    return;
   }
   scheduleVoiceAutoSave();
 }
@@ -2186,8 +1663,9 @@ function scheduleVoiceAutoSave() {
 async function saveVoice(silent = false) {
   const cfg = appConfig.voiceTriggers;
   cfg.enabled = Boolean(voiceEnabled?.checked);
-  cfg.source = voiceSource?.value === 'device' ? 'device' : 'loopback';
+  cfg.source = currentVoiceSource();
   cfg.deviceId = voiceDevice?.value || '';
+  cfg.appKeys = Array.isArray(cfg.appKeys) ? cfg.appKeys : [];
   await window.api.setConfig(appConfig);
   syncVoiceControls();
   await window.voiceTriggers?.update(cfg);
@@ -2213,19 +1691,16 @@ function renderVoiceTranscript(partial) {
 
 function applyPlatformNotes() {
   if (window.api?.platform === 'win32') return;
-  const opt = voiceSource?.querySelector('option[value="loopback"]');
-  if (opt) opt.textContent = 'System audio (PulseAudio/PipeWire monitor)';
-  // League live client / Arena Breakout are Windows games; keep them usable (e.g. Proton) but say so.
-  [['game-league', 'League of Legends live client is Windows-only; this hook just waits if the game is not reachable.'],
-   ['game-arena', 'Arena Breakout Infinite is Windows-only; screen capture may need a portal prompt on Wayland.']]
-    .forEach(([id, text]) => {
-      const el = document.getElementById(id);
-      if (!el || el.querySelector('.platform-note')) return;
-      const note = document.createElement('div');
-      note.className = 'muted platform-note';
-      note.textContent = text;
-      el.prepend(note);
-    });
+  const label = document.getElementById('voiceSourceLoopbackLabel');
+  if (label) label.textContent = 'Whole system audio (PulseAudio/PipeWire monitor)';
+  // League live client is a Windows game; keep it usable (e.g. Proton) but say so.
+  const el = document.getElementById('game-league');
+  if (el && !el.querySelector('.platform-note')) {
+    const note = document.createElement('div');
+    note.className = 'muted platform-note';
+    note.textContent = 'League of Legends live client is Windows-only; this hook just waits if the game is not reachable.';
+    el.prepend(note);
+  }
 }
 
 function initVoiceUi() {
@@ -2244,12 +1719,19 @@ function initVoiceUi() {
       voiceEnabled.checked = !appConfig.voiceTriggers.enabled;
       saveVoice(true);
     };
-    voiceSource.onchange = async () => {
-      if (voiceSource.value === 'device') await refreshVoiceDevices();
-      saveVoice(true);
-    };
+    document.querySelectorAll('input[name="voiceSource"]').forEach((radio) => {
+      radio.onchange = async () => {
+        appConfig.voiceTriggers.source = currentVoiceSource();
+        syncVoiceControls();
+        if (radio.value === 'device') await refreshVoiceDevices();
+        if (radio.value === 'apps') await refreshVoiceApps();
+        saveVoice(true);
+      };
+    });
     voiceDevice.onchange = () => saveVoice(true);
+    voiceAppsFilter?.addEventListener('input', () => renderVoiceApps());
     document.getElementById('voiceRefreshDevices').onclick = () => refreshVoiceDevices();
+    document.getElementById('voiceRefreshApps').onclick = () => refreshVoiceApps();
     document.getElementById('voiceAddTrigger').onclick = () => {
       appConfig.voiceTriggers.triggers.push({ ...DEFAULT_VOICE_TRIGGER, id: newVoiceTriggerId() });
       renderVoiceTriggers();
@@ -2272,6 +1754,7 @@ function initVoiceUi() {
   }
 
   if (appConfig.voiceTriggers.source === 'device') refreshVoiceDevices();
+  if (appConfig.voiceTriggers.source === 'apps') refreshVoiceApps();
   window.voiceTriggers.init(appConfig.voiceTriggers);
 }
 

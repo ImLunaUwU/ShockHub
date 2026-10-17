@@ -23,6 +23,9 @@ const {
 } = require('./debug-logger');
 const OscQuery = require('./oscquery');
 const VoiceModel = require('./voice-model');
+const { listApps: listAudioApps, AppAudioCapture } = require('./app-audio-capture');
+
+const appAudioCapture = new AppAudioCapture();
 
 const LEAGUE_LIVE_BASE_URL = 'https://127.0.0.1:2999/liveclientdata';
 const LEAGUE_LIVE_HTTPS_AGENT = new https.Agent({ rejectUnauthorized: false });
@@ -239,6 +242,7 @@ app.whenReady().then(() => {
   });
 
   win.on('closed', () => {
+    appAudioCapture.stop();
     mainWindow = null;
   });
 
@@ -419,6 +423,28 @@ ipcMain.handle('shockhub:emergencyStop', async () => {
 
 ipcMain.handle('voice:getModelUrl', () => VoiceModel.getModelUrl());
 
+ipcMain.handle('voice:listApps', async () => {
+  try {
+    return await listAudioApps();
+  } catch (error) {
+    return { ok: false, apps: [], error: error?.message || 'failed to list applications' };
+  }
+});
+
+ipcMain.handle('voice:startApps', async (event, keys) => {
+  const wc = event.sender;
+  return appAudioCapture.start(
+    keys,
+    (streamId, samples) => { if (!wc.isDestroyed()) wc.send('voice:pcm', { streamId, samples }); },
+    (status) => { if (!wc.isDestroyed()) wc.send('voice:appStatus', status); }
+  );
+});
+
+ipcMain.handle('voice:stopApps', () => {
+  appAudioCapture.stop();
+  return true;
+});
+
 ipcMain.handle('shockhub:list', () => {
   return ShockHubController.shockerList();
 });
@@ -435,4 +461,5 @@ app.on('before-quit', () => {
   console.info('[main] before-quit');
   OscQuery.stopOscQuery();
   VoiceModel.stop();
+  appAudioCapture.stop();
 });

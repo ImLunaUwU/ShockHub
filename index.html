@@ -39,6 +39,7 @@
   <button class="tab" data-tab="logs">Logs</button>
   <button class="tab" data-tab="debug">Debug</button>
   <button class="tab" data-tab="games">Game Integrations</button>
+  <button class="tab" data-tab="voice">Voice Triggers</button>
 </div>
 
 <section class="tab-panel active" id="tab-control">
@@ -75,11 +76,8 @@
     <h3>Shockers</h3>
     <div class="shocker-tools">
       <button class="secondary" onclick="refreshShockers()">Refresh Shockers</button>
-      <button class="secondary" onclick="selectAllShockers()">Select All</button>
-      <button class="secondary" onclick="clearSelectedShockers()">Clear</button>
-      <button class="secondary" onclick="invertSelectedShockers()">Invert</button>
-      <span id="selectedCount" class="muted">0 selected</span>
     </div>
+    <div id="controlPicker"></div>
     <div id="shockers"></div>
   </div>
 </section>
@@ -173,6 +171,64 @@
   </div>
 </section>
 
+<section class="tab-panel" id="tab-voice">
+  <div class="panel">
+    <div class="voice-header">
+      <h3>Voice Triggers <span class="muted">offline speech-to-text</span></h3>
+      <label class="inline-toggle">
+        <input type="checkbox" id="voiceEnabled">
+        Enabled
+      </label>
+    </div>
+
+    <button class="stop emergency" onclick="emergencyStop()">
+      🛑 EMERGENCY STOP — ALL SHOCKERS
+    </button>
+
+    <h4>Audio Source</h4>
+    <div class="voice-source-options">
+      <label class="voice-source-option"><input type="radio" name="voiceSource" value="loopback" checked> <span id="voiceSourceLoopbackLabel">Whole system audio</span></label>
+      <label class="voice-source-option"><input type="radio" name="voiceSource" value="apps"> Selected applications</label>
+      <label class="voice-source-option"><input type="radio" name="voiceSource" value="device"> Input device (mic / virtual cable)</label>
+    </div>
+
+    <div id="voiceAppsRow" class="voice-apps" style="display:none;">
+      <div class="voice-apps-toolbar">
+        <input id="voiceAppsFilter" placeholder="Filter applications...">
+        <button class="secondary" id="voiceRefreshApps">Refresh</button>
+      </div>
+      <div id="voiceAppsSummary" class="muted"></div>
+      <div id="voiceAppsList" class="voice-apps-list"></div>
+      <div id="voiceAppsHint" class="muted"></div>
+    </div>
+
+    <div class="integration-row" id="voiceDeviceRow" style="display:none;">
+      <label>Device</label>
+      <select id="voiceDevice" style="flex:1"></select>
+      <button class="secondary" id="voiceRefreshDevices">Refresh</button>
+    </div>
+
+    <div class="integration-row">
+      <button id="voiceStart">Start Listening</button>
+      <span id="voiceStatus" class="integration-status">not listening</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>Trigger Phrases</h3>
+    <div id="voiceTriggers" class="voice-triggers"></div>
+    <div class="integration-row">
+      <button class="secondary" id="voiceAddTrigger">+ Add Phrase</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>Live Transcript</h3>
+    <div id="voiceTranscript" class="voice-transcript muted">nothing heard yet...</div>
+    <div class="muted">Speech recognition runs fully offline (Vosk, English). Matching ignores case and punctuation.</div>
+  </div>
+</section>
+
 <section class="tab-panel" id="tab-games">
 
   <!-- VRCHAT -->
@@ -218,90 +274,6 @@
     </div>
   </div>
 
-  <!-- Arena Breakout Infinite integration -->
-  <div class="panel game-panel">
-    <div class="game-header" onclick="toggleGame('arena')">
-      <div class="game-title">
-        <strong>Arena Breakout Infinite</strong>
-        <span class="muted">Vision</span>
-      </div>
-      <div class="game-controls">
-        <label class="inline-toggle" onclick="event.stopPropagation()">
-          <input type="checkbox" id="arenaEnabled">
-          Enabled
-        </label>
-
-        <span class="chevron" id="chevron-arena">▼</span>
-      </div>
-    </div>
-
-    <div class="game-content" id="game-arena">
-      <!-- Emergency stop button reuses existing control -->
-      <button class="stop emergency" onclick="emergencyStop()">
-        🛑 EMERGENCY STOP — ALL SHOCKERS
-      </button>
-
-      <div class="arena-config-row">
-        <label>Sensitivity</label>
-        <input type="range" id="arenaSensitivity" min="0" max="255" value="50">
-      </div>
-      <div class="arena-config-row">
-        <label>Min&nbsp;Shock</label>
-        <input type="range" id="arenaMinIntensity" min="1" max="100" value="1">
-        <span>1</span>
-      </div>
-      <div class="arena-config-row">
-        <label>Max&nbsp;Shock</label>
-        <input type="range" id="arenaMaxIntensity" min="1" max="100" value="100">
-        <span>100</span>
-      </div>
-      <div class="arena-config-row">
-        <label>Duration</label>
-        <input type="range" id="arenaDuration" min="100" max="5000" value="300">
-      </div>
-
-      <h4>Focus Area</h4>
-      <div class="arena-config-row focus-grid">
-        <label>X</label>
-        <input type="number" id="arenaFocusX" min="0" value="0">
-        <label>Y</label>
-        <input type="number" id="arenaFocusY" min="0" value="0">
-      </div>
-      <div class="arena-config-row focus-grid">
-        <label>Width</label>
-        <input type="number" id="arenaFocusW" min="1" value="1920">
-        <label>Height</label>
-        <input type="number" id="arenaFocusH" min="1" value="1080">
-      </div>
-      <div class="arena-config-row">
-        <button id="arenaPickFocus" class="secondary">Pick On Preview</button>
-        <button id="arenaFullFocus" class="secondary">Use Full Frame</button>
-      </div>
-      <div class="muted">Tip: click "Pick On Preview" then drag a box over the monitor/game area.</div>
-
-      <hr>
-      <h4>Limb Config (Position &amp; Size)</h4>
-      <div id="arena-limb-config"></div>
-
-      <hr>
-      <h4>Shocker Mapping</h4>
-      <div id="arena-mapping"></div>
-
-      <hr>
-      <div class="arena-config-row">
-        <button id="arenaStart">Start Capture</button>
-      </div>
-
-      <div id="arena-status" class="arena-status">not capturing</div>
-      <div id="arena-debug" class="arena-debug">
-        <canvas id="arena-preview" width="320" height="180" style="border:1px solid #444;"></canvas>
-        <div id="arena-circles" class="arena-circles"></div>
-      </div>
-
-      <br>
-    </div>
-  </div>
-
   <!-- League of Legends integration -->
   <div class="panel game-panel">
     <div class="game-header" onclick="toggleGame('league')">
@@ -324,89 +296,37 @@
         🛑 EMERGENCY STOP — ALL SHOCKERS
       </button>
 
-      <div class="arena-config-row">
+      <div class="integration-row">
         <label>Drop %</label>
         <input type="range" id="leagueSensitivity" min="1" max="50" value="12">
         <span id="leagueSensitivityLabel">12</span>
       </div>
-      <div class="arena-config-row">
+      <div class="integration-row">
         <label>Min&nbsp;Shock</label>
         <input type="range" id="leagueMinIntensity" min="1" max="100" value="1">
         <span id="leagueMinIntensityLabel">1</span>
       </div>
-      <div class="arena-config-row">
+      <div class="integration-row">
         <label>Max&nbsp;Shock</label>
         <input type="range" id="leagueMaxIntensity" min="1" max="100" value="100">
         <span id="leagueMaxIntensityLabel">100</span>
       </div>
-      <div class="arena-config-row">
+      <div class="integration-row">
         <label>Duration</label>
         <input type="range" id="leagueDuration" min="100" max="5000" value="300">
       </div>
 
       <h4>Shocker Mapping</h4>
-      <div class="arena-config-row">
-        <select id="leagueMapping" multiple size="5" style="width:100%"></select>
+      <div class="integration-row">
+        <div id="leagueMapping" style="width:100%"></div>
       </div>
 
-      <div class="arena-config-row">
+      <div class="integration-row">
         <button id="leagueStart">Start Hook</button>
       </div>
 
-      <div id="leagueStatus" class="arena-status">not hooked</div>
+      <div id="leagueStatus" class="integration-status">not hooked</div>
       <div id="leagueDebug" class="muted">waiting for game data...</div>
-    </div>
-  </div>
-
-  <!-- Voice triggers integration -->
-  <div class="panel game-panel">
-    <div class="game-header" onclick="toggleGame('voice')">
-      <div class="game-title">
-        <strong>Voice Triggers</strong>
-        <span class="muted">Local speech-to-text</span>
-      </div>
-      <div class="game-controls">
-        <label class="inline-toggle" onclick="event.stopPropagation()">
-          <input type="checkbox" id="voiceEnabled">
-          Enabled
-        </label>
-
-        <span class="chevron" id="chevron-voice">▼</span>
-      </div>
-    </div>
-
-    <div class="game-content" id="game-voice">
-      <button class="stop emergency" onclick="emergencyStop()">
-        🛑 EMERGENCY STOP — ALL SHOCKERS
-      </button>
-
-      <div class="arena-config-row">
-        <label>Audio&nbsp;Source</label>
-        <select id="voiceSource" style="width:100%">
-          <option value="loopback">System audio (what you hear in VRChat)</option>
-          <option value="device">Input device (mic / virtual cable)</option>
-        </select>
-      </div>
-      <div class="arena-config-row" id="voiceDeviceRow" style="display:none;">
-        <label>Device</label>
-        <select id="voiceDevice" style="width:100%"></select>
-        <button class="secondary" id="voiceRefreshDevices">Refresh</button>
-      </div>
-
-      <h4>Trigger Phrases</h4>
-      <div id="voiceTriggers" class="voice-triggers"></div>
-      <div class="arena-config-row">
-        <button class="secondary" id="voiceAddTrigger">+ Add Phrase</button>
-      </div>
-
-      <div class="arena-config-row">
-        <button id="voiceStart">Start Listening</button>
-      </div>
-
-      <div id="voiceStatus" class="arena-status">not listening</div>
-      <h4>Live Transcript</h4>
-      <div id="voiceTranscript" class="voice-transcript muted">nothing heard yet...</div>
-      <div class="muted">Speech recognition runs fully offline (Vosk, English). Matching ignores case and punctuation.</div>
     </div>
   </div>
 
@@ -422,7 +342,7 @@
 
 </section>
 
-<script src="arena-breakout.js"></script>
+<script src="shocker-picker.js"></script>
 <script src="league-of-legends.js"></script>
 <script src="node_modules/vosk-browser/dist/vosk.js"></script>
 <script src="voice-matcher.js"></script>

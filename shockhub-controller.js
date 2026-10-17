@@ -350,7 +350,7 @@ async function fetchShockers() {
     return [];
   }
   const res = await api(cfg.apiKey).get('/1/shockers/own');
-  return (res.data?.data || []).flatMap(g => g.shockers || []);
+  return (res.data?.data || []).flatMap(g => (g.shockers || []).map((s) => ({ ...s, hub: s.hub || g.name || null })));
 }
 
 module.exports = {
