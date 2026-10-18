@@ -23,6 +23,7 @@ const {
 } = require('./debug-logger');
 const OscQuery = require('./oscquery');
 const VoiceModel = require('./voice-model');
+const WhisperEngine = require('./whisper-engine');
 const { listApps: listAudioApps, AppAudioCapture } = require('./app-audio-capture');
 
 const appAudioCapture = new AppAudioCapture();
@@ -457,6 +458,13 @@ ipcMain.handle('shockhub:emergencyStop', async () => {
 
 ipcMain.handle('voice:getModelUrl', () => VoiceModel.getModelUrl());
 
+ipcMain.handle('whisper:available', () => WhisperEngine.available());
+ipcMain.handle('whisper:warmup', () => WhisperEngine.warmup());
+ipcMain.handle('whisper:transcribe', (_e, payload) => {
+  const samples = payload?.samples instanceof Float32Array ? payload.samples : new Float32Array(payload?.samples || []);
+  return WhisperEngine.transcribe(samples, { optional: Boolean(payload?.optional), prompt: typeof payload?.prompt === 'string' ? payload.prompt : '' });
+});
+
 ipcMain.handle('voice:listApps', async () => {
   try {
     return await listAudioApps();
@@ -496,4 +504,5 @@ app.on('before-quit', () => {
   OscQuery.stopOscQuery();
   VoiceModel.stop();
   appAudioCapture.stop();
+  WhisperEngine.stop();
 });

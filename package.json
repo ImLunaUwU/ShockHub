@@ -57,10 +57,12 @@
           "^/config\\.json$",
           "^/actions\\.log$",
           "^/models($|/)",
-          "^/test($|/)"
+          "^/test($|/)",
+          "^/whisper($|/)"
         ],
         "extraResource": [
-          "models"
+          "models",
+          "whisper"
         ]
       },
       "plugins": [

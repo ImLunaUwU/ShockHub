@@ -185,6 +185,25 @@
       🛑 EMERGENCY STOP — ALL SHOCKERS
     </button>
 
+    <h4>Recognition</h4>
+    <div class="integration-row">
+      <label for="voiceEngine">Engine</label>
+      <select id="voiceEngine" style="flex:1">
+        <option value="whisper">Whisper (more accurate, handles crowded audio better)</option>
+        <option value="vosk">Vosk (lighter, for weaker PCs)</option>
+      </select>
+    </div>
+    <div class="integration-row">
+      <label for="voiceStrictness">Matching</label>
+      <select id="voiceStrictness" style="flex:1">
+        <option value="exact">Exact: phrase must be heard word for word</option>
+        <option value="strict">Strict: allow small slips ("good gurl")</option>
+        <option value="balanced">Balanced: allow similar-sounding words ("could girl")</option>
+        <option value="loose">Loose: catch rough near-misses (more false triggers)</option>
+      </select>
+    </div>
+    <div id="voiceEngineHint" class="muted"></div>
+
     <h4>Audio Source</h4>
     <div class="voice-source-options">
       <label class="voice-source-option"><input type="radio" name="voiceSource" value="loopback" checked> <span id="voiceSourceLoopbackLabel">Whole system audio</span></label>
@@ -225,7 +244,7 @@
   <div class="panel">
     <h3>Live Transcript</h3>
     <div id="voiceTranscript" class="voice-transcript muted">nothing heard yet...</div>
-    <div class="muted">Speech recognition runs fully offline (Vosk, English). Matching ignores case and punctuation.</div>
+    <div class="muted">Speech recognition runs fully offline (Whisper or Vosk, English). Matching ignores case and punctuation.</div>
   </div>
 </section>
 
@@ -347,6 +366,7 @@
 <script src="league-of-legends.js"></script>
 <script src="node_modules/vosk-browser/dist/vosk.js"></script>
 <script src="voice-matcher.js"></script>
+<script src="whisper-recognizer.js"></script>
 <script src="voice-triggers.js"></script>
 <script src="renderer.js"></script>
 </body>

@@ -5,6 +5,8 @@
     source: 'loopback', // 'loopback' (whole system audio), 'apps' (chosen processes) or 'device'
     deviceId: '',
     appKeys: [],
+    engine: 'whisper', // 'whisper' (default, more accurate) or 'vosk' (lighter fallback)
+    strictness: 'balanced', // global fuzzy-match tolerance; phrases may override
     triggers: []
   };
 
@@ -116,7 +118,7 @@
 
     if (!firedThisUtterance.has(streamId)) firedThisUtterance.set(streamId, new Set());
     const fired = firedThisUtterance.get(streamId);
-    const matches = window.voiceMatcher.findMatches(text, config.triggers);
+    const matches = window.voiceMatcher.findMatches(text, config.triggers, { strictness: config.strictness });
     for (const trig of matches) {
       if (fired.has(trig.id)) continue;
       fired.add(trig.id);
@@ -128,8 +130,21 @@
     if (isFinal) firedThisUtterance.delete(streamId);
   }
 
+  function phrasePrompt() {
+    const phrases = (config.triggers || []).filter((t) => t.enabled !== false && t.phrase).map((t) => String(t.phrase).trim());
+    return phrases.length ? `${[...new Set(phrases)].join(', ')}.` : '';
+  }
+
   function makeRecognizer(sampleRate, streamId) {
-    const rec = new model.KaldiRecognizer(sampleRate);
+    const rec = config.engine === 'vosk'
+      ? new model.KaldiRecognizer(sampleRate)
+      : new window.WhisperRecognizer(sampleRate, {
+        transcribe: async (audio, optional) => {
+          const res = await window.api.whisperTranscribe(audio, optional, phrasePrompt());
+          if (!res?.ok && !optional) setStatus('error', `speech engine: ${res?.error || 'failed'}`);
+          return res;
+        }
+      });
     rec.on('result', (m) => handleText(m?.result?.text || '', true, streamId));
     rec.on('partialresult', (m) => handleText(m?.result?.partial || '', false, streamId));
     return rec;
@@ -164,7 +179,13 @@
     starting = (async () => {
       try {
         haltedByEmergency = false;
-        await ensureModel();
+        if (config.engine === 'vosk') {
+          await ensureModel();
+        } else {
+          setStatus('loading', 'starting Whisper...');
+          const warm = await window.api.whisperWarmup();
+          if (!warm?.ok) throw new Error(`Whisper unavailable: ${warm?.error || 'unknown error'} (switch the engine to Vosk)`);
+        }
         setStatus('starting', 'opening audio...');
         if (config.source === 'apps') {
           running = true;
@@ -236,9 +257,9 @@
     if (config.enabled) {
       const appsKey = (config.appKeys || []).slice().sort().join('|');
       const needsRestart = running && (config.source !== apply.lastSource
-        || config.deviceId !== apply.lastDevice || appsKey !== apply.lastApps);
+        || config.deviceId !== apply.lastDevice || appsKey !== apply.lastApps || config.engine !== apply.lastEngine);
       if (needsRestart) stopListening('restarting');
-      apply.lastSource = config.source; apply.lastDevice = config.deviceId; apply.lastApps = appsKey;
+      apply.lastSource = config.source; apply.lastDevice = config.deviceId; apply.lastApps = appsKey; apply.lastEngine = config.engine;
       return startListening();
     }
     stopListening();

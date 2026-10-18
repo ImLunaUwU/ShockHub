@@ -44,6 +44,7 @@ const DEFAULT_VOICE_TRIGGER = {
   phrase: '',
   enabled: true,
   matchMode: 'word',
+  strictness: '',
   action: 'Vibrate',
   intensity: 20,
   duration: 1000,
@@ -56,6 +57,8 @@ const DEFAULT_VOICE_CONFIG = {
   source: 'loopback',
   deviceId: '',
   appKeys: [],
+  engine: 'whisper',
+  strictness: 'balanced',
   triggers: [
     { ...DEFAULT_VOICE_TRIGGER, id: 'default-good-girl', phrase: 'good girl', action: 'Vibrate', intensity: 20, duration: 1000 }
   ]
@@ -1463,6 +1466,9 @@ const voiceTriggersList = document.getElementById('voiceTriggers');
 const voiceStatusEl = document.getElementById('voiceStatus');
 const voiceTranscriptEl = document.getElementById('voiceTranscript');
 const voiceStartBtn = document.getElementById('voiceStart');
+const voiceEngine = document.getElementById('voiceEngine');
+const voiceStrictness = document.getElementById('voiceStrictness');
+const voiceEngineHint = document.getElementById('voiceEngineHint');
 let voiceUiBound = false;
 let voiceAutoSaveTimer = null;
 let voiceAppsCache = [];
@@ -1487,6 +1493,13 @@ function syncVoiceControls() {
   if (voiceDeviceRow) voiceDeviceRow.style.display = src === 'device' ? '' : 'none';
   if (voiceAppsRow) voiceAppsRow.style.display = src === 'apps' ? '' : 'none';
   if (voiceStartBtn) voiceStartBtn.textContent = cfg.enabled ? 'Stop Listening' : 'Start Listening';
+  if (voiceEngine) voiceEngine.value = cfg.engine === 'vosk' ? 'vosk' : 'whisper';
+  if (voiceStrictness) voiceStrictness.value = ['exact', 'strict', 'balanced', 'loose'].includes(cfg.strictness) ? cfg.strictness : 'balanced';
+  if (voiceEngineHint) {
+    voiceEngineHint.textContent = cfg.engine === 'vosk'
+      ? 'Vosk uses little CPU but struggles when several people talk at once.'
+      : 'Whisper (base.en) runs on your CPU; it uses more CPU while people are talking. Switch to Vosk if your PC struggles.';
+  }
 }
 
 async function refreshVoiceDevices() {
@@ -1605,6 +1618,12 @@ function renderVoiceTriggers() {
             <option value="contains" ${trig.matchMode === 'contains' ? 'selected' : ''}>Contains</option>
           </select>
         </label>
+        <label>Fuzzy
+          <select data-field="strictness">
+            ${[['', 'Default'], ['exact', 'Exact'], ['strict', 'Strict'], ['balanced', 'Balanced'], ['loose', 'Loose']]
+              .map(([v, l]) => `<option value="${v}" ${(trig.strictness || '') === v ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+        </label>
         <label>Intensity
           <input type="range" data-field="intensity" min="1" max="100" value="${Number(trig.intensity) || 20}">
           <span data-label="intensity">${Number(trig.intensity) || 20}</span>
@@ -1661,6 +1680,7 @@ function updateVoiceTriggerField(trig, field, el, card) {
   else if (field === 'phrase') trig.phrase = el.value;
   else if (field === 'action') trig.action = el.value;
   else if (field === 'matchMode') trig.matchMode = el.value === 'contains' ? 'contains' : 'word';
+  else if (field === 'strictness') trig.strictness = ['exact', 'strict', 'balanced', 'loose'].includes(el.value) ? el.value : '';
   else if (field === 'intensity') {
     trig.intensity = clampValue(el.value, 1, 100, 20);
     card.querySelector('[data-label="intensity"]').textContent = trig.intensity;
@@ -1689,6 +1709,8 @@ async function saveVoice(silent = false) {
   cfg.source = currentVoiceSource();
   cfg.deviceId = voiceDevice?.value || '';
   cfg.appKeys = Array.isArray(cfg.appKeys) ? cfg.appKeys : [];
+  cfg.engine = voiceEngine?.value === 'vosk' ? 'vosk' : 'whisper';
+  cfg.strictness = voiceStrictness?.value || 'balanced';
   await window.api.setConfig(appConfig);
   syncVoiceControls();
   await window.voiceTriggers?.update(cfg);
@@ -1752,6 +1774,8 @@ function initVoiceUi() {
       };
     });
     voiceDevice.onchange = () => saveVoice(true);
+    voiceEngine.onchange = () => saveVoice(true);
+    voiceStrictness.onchange = () => saveVoice(true);
     voiceAppsFilter?.addEventListener('input', () => renderVoiceApps());
     document.getElementById('voiceRefreshDevices').onclick = () => refreshVoiceDevices();
     document.getElementById('voiceRefreshApps').onclick = () => refreshVoiceApps();

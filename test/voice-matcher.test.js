@@ -26,3 +26,25 @@ test('findMatches skips disabled and empty', () => {
   ];
   assert.deepStrictEqual(findMatches('Good girl.', triggers).map((t) => t.id), ['a']);
 });
+
+test('fuzzy strictness levels', () => {
+  const { matchesPhrase } = require('../voice-matcher');
+  assert.ok(matchesPhrase('such a good gurl', 'good girl', 'word', 'strict'));
+  assert.ok(!matchesPhrase('could girl', 'good girl', 'word', 'strict'));
+  assert.ok(matchesPhrase('could girl', 'good girl', 'word', 'balanced'));
+  assert.ok(!matchesPhrase('good guy', 'good girl', 'word', 'balanced'));
+  assert.ok(!matchesPhrase('google', 'good girl', 'word', 'loose'));
+  assert.ok(!matchesPhrase('could girl', 'good girl', 'word', 'exact'));
+  assert.ok(!matchesPhrase('cat', 'bat', 'word', 'loose'), 'short phrases stay exact');
+});
+
+test('per-phrase strictness overrides global', () => {
+  const { findMatches } = require('../voice-matcher');
+  const triggers = [
+    { id: 'a', phrase: 'good girl', strictness: 'exact' },
+    { id: 'b', phrase: 'good girl' },
+    { id: 'c', phrase: 'good girl', strictness: 'loose' }
+  ];
+  assert.deepStrictEqual(findMatches('could girl', triggers, { strictness: 'balanced' }).map((t) => t.id), ['b', 'c']);
+  assert.deepStrictEqual(findMatches('could girl', triggers, { strictness: 'strict' }).map((t) => t.id), ['c']);
+});

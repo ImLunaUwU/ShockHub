@@ -5,3 +5,4 @@ actions.log
 config.json
 RELEASE_NOTES*.md
 models/
+whisper/

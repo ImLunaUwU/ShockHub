@@ -40,14 +40,23 @@ ShockHub is a sleek desktop shock-control hub built for speed, style, and chaos-
 
 ### Voice Triggers
 
-Its own **Voice Triggers** tab. Speech recognition runs locally (Vosk, English model bundled), so nothing is sent to the cloud.
+Its own **Voice Triggers** tab. Speech recognition runs locally, so nothing is sent to the cloud.
+
+- **Engine** (pick one):
+  - **Whisper** (default): whisper.cpp with the `base.en` model; much better with accents and busy audio, uses more CPU while people talk
+  - **Vosk**: lightweight fallback for weaker PCs
+- **Fuzzy matching**: a global setting (and optional per-phrase override) for how close a heard phrase has to be:
+  - `Exact`: word for word
+  - `Strict`: small slips like `good gurl`
+  - `Balanced` (default): similar-sounding words like `could girl`
+  - `Loose`: rough near-misses, with more false triggers
 
 - **Audio source** (pick one):
   - **Whole system audio**: everything you hear (Windows loopback, or the default output monitor on Linux)
   - **Selected applications**: one or more apps from a searchable list with refresh; only those apps are heard
   - **Input device**: a mic or virtual audio cable
 - **Your own phrases**: add, edit, delete, enable/disable as many as you like
-- Per phrase: action (Shock / Vibrate / Sound), target shockers, intensity, duration, cooldown, and whole-word or contains matching
+- Per phrase: action (Shock / Vibrate / Sound), target shockers, intensity, duration, cooldown, whole-word or contains matching, and fuzzy level
 - Matching ignores case and punctuation
 - Live transcript of what was heard; fired triggers show up in the action log
 - Emergency stop also stops listening until you turn it back on
@@ -104,7 +113,8 @@ Run `ShockHub-<version> Setup.exe`. The installer isn't code-signed, so SmartScr
 
 ### Recognition tips
 
-- The bundled model is English and fairly small: common words work best; names, slang or made-up words may never be recognized
+- Both bundled models are English. Whisper handles slang and accents far better than Vosk, but made-up words may still come out as something else; fuzzy matching helps with near-misses
+- Whisper listens in short rolling windows, so a phrase usually fires within about a second of being said; on slow CPUs switch to Vosk
 - Short phrases that are said clearly work best. Background music or several people talking at once lowers accuracy, so picking just the app you care about helps a lot
 - Use a cooldown so one sentence doesn't fire twice
 
@@ -119,7 +129,7 @@ npm run make:win     # Windows installer (on Linux this needs wine + mono)
 npm run make:linux   # AppImage + .deb
 ```
 
-The ~40 MB speech model (`models/`) isn't stored in git; `npm run fetch-model` downloads it and it's bundled into every build.
+The speech models (`models/`, ~40 MB Vosk + ~78 MB Whisper) and the whisper.cpp binaries (`whisper/`) aren't stored in git; `npm run fetch-model` downloads them and they're bundled into every build.
 
 ## Where Your Data Lives
 
