@@ -4,7 +4,7 @@
 # Then point ShockHub at YOUR_HOST:47832 with the same token.
 services:
   speech:
-    image: ghcr.io/imlunauwu/shockhub-speech:0.2.1
+    image: ghcr.io/imlunauwu/shockhub-speech:0.2.2
     ports:
       - "47832:47832"
     environment:

@@ -7,7 +7,7 @@ const { parseArgs, helpText } = require('./config');
 const { tokenFromRequest, tokenAllowed } = require('./auth');
 const protocol = require('../voice-server-protocol');
 
-const VERSION = '0.2.1';
+const VERSION = '0.2.2';
 
 function loadWhisperEngine() {
   return require('../whisper-engine');

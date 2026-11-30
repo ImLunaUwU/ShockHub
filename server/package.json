@@ -1,6 +1,6 @@
 {
   "name": "shockhub-speech-server",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "ShockHub speech server. Offloads voice recognition from the desktop app.",
   "main": "index.js",
