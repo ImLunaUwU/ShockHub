@@ -1,8 +1,10 @@
 #!/bin/sh
 set -e
 cd /app
-echo "Making sure speech models and whisper.cpp binaries are present..."
-node scripts/fetch-model.js
+if [ ! -f models/ggml-base.en-q8_0.bin ] || [ ! -f whisper/linux-x64/whisper-server ]; then
+  echo "Speech models or whisper.cpp binaries are missing from this image."
+  exit 1
+fi
 # Default bind is all interfaces in the container. A token is required unless
 # SHOCKHUB_ALLOW_ANONYMOUS=1 is set (not recommended off a private network).
 BIND="${SHOCKHUB_BIND:-0.0.0.0}"

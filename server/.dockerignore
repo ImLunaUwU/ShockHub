@@ -3,6 +3,5 @@ out
 dist
 .git
 test
-models
 whisper/win32-x64
 *.log

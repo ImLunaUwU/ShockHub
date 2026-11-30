@@ -17,8 +17,18 @@ if [ ! -d node_modules/ws ]; then
 fi
 # Prefer the repo root install if present.
 export SHOCKHUB_ROOT="$ROOT"
-if [ ! -f models/ggml-base.en-q8_0.bin ] || [ ! -f whisper/linux-x64/whisper-server ] && [ ! -f whisper/win32-x64/whisper-server.exe ]; then
-  echo "Fetching speech models and whisper.cpp binaries..."
+need_fetch=0
+if [ ! -f models/ggml-base.en-q8_0.bin ]; then
+  need_fetch=1
+fi
+if [ ! -f models/vosk-model-small-en-us-0.15.tar.gz ] && [ ! -d models/vosk-model-small-en-us-0.15 ]; then
+  need_fetch=1
+fi
+if [ ! -f whisper/linux-x64/whisper-server ] && [ ! -f whisper/win32-x64/whisper-server.exe ]; then
+  need_fetch=1
+fi
+if [ "$need_fetch" = "1" ]; then
+  echo "Speech models or whisper.cpp binaries are missing. Fetching..."
   node scripts/fetch-model.js
 fi
 exec node server/index.js "$@"

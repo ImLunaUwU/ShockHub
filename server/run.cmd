@@ -18,9 +18,10 @@ if not exist "node_modules\ws" (
 )
 set "SHOCKHUB_ROOT=%CD%"
 if not exist "models\ggml-base.en-q8_0.bin" goto fetch
+if not exist "whisper\win32-x64\whisper-server.exe" if not exist "whisper\linux-x64\whisper-server" goto fetch
 goto run
 :fetch
-echo Fetching speech models and whisper.cpp binaries...
-node scriptsetch-model.js
+echo Speech models or whisper.cpp binaries are missing. Fetching...
+node scripts/fetch-model.js
 :run
-node server\index.js %*
+node server/index.js %*

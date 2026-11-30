@@ -1,4 +1,6 @@
-// Pack the standalone speech server (sources, Docker, egg) into a zip. Models are not included.
+// Pack the standalone speech server (sources, models, binaries, Docker, egg) into a zip.
+// The zip is meant to run offline: Whisper and Vosk models plus Windows and Linux
+// whisper.cpp binaries are included, so the first start does not need a download.
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -31,6 +33,33 @@ const files = [
   'server/README.md'
 ];
 
+const requiredAssets = [
+  'models/ggml-base.en-q8_0.bin',
+  'models/vosk-model-small-en-us-0.15.tar.gz',
+  'whisper/linux-x64/whisper-server',
+  'whisper/win32-x64/whisper-server.exe'
+];
+
+function copyTree(src, destPath) {
+  const st = fs.statSync(src);
+  if (st.isDirectory()) {
+    fs.mkdirSync(destPath, { recursive: true });
+    for (const name of fs.readdirSync(src)) {
+      if (name.startsWith('.')) continue;
+      copyTree(path.join(src, name), path.join(destPath, name));
+    }
+    return;
+  }
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  fs.copyFileSync(src, destPath);
+}
+
+for (const rel of requiredAssets) {
+  if (!fs.existsSync(path.join(root, rel))) {
+    throw new Error(`missing ${rel}; run node scripts/fetch-model.js first`);
+  }
+}
+
 const staging = fs.mkdtempSync(path.join(require('os').tmpdir(), 'shockhub-speech-'));
 for (const rel of files) {
   const src = path.join(root, rel);
@@ -40,9 +69,23 @@ for (const rel of files) {
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.copyFileSync(src, out);
 }
+copyTree(path.join(root, 'models'), path.join(staging, 'models'));
+copyTree(path.join(root, 'whisper'), path.join(staging, 'whisper'));
 if (process.platform !== 'win32') {
-  try { fs.chmodSync(path.join(staging, 'server/run.sh'), 0o755); } catch {}
-  try { fs.chmodSync(path.join(staging, 'server/docker-entrypoint.sh'), 0o755); } catch {}
+  const executables = [
+    'server/run.sh',
+    'server/docker-entrypoint.sh',
+    'whisper/linux-x64/whisper-server'
+  ];
+  for (const rel of executables) {
+    try { fs.chmodSync(path.join(staging, rel), 0o755); } catch {}
+  }
+  const linuxDir = path.join(staging, 'whisper', 'linux-x64');
+  if (fs.existsSync(linuxDir)) {
+    for (const name of fs.readdirSync(linuxDir)) {
+      try { fs.chmodSync(path.join(linuxDir, name), 0o755); } catch {}
+    }
+  }
 }
 if (fs.existsSync(dest)) fs.unlinkSync(dest);
 execFileSync('zip', ['-qr', dest, '.'], { cwd: staging });

@@ -3,14 +3,14 @@
     "version": "PTDL_v2",
     "update_url": null
   },
-  "exported_at": "2026-11-30T18:00:00+00:00",
+  "exported_at": "2026-11-30T19:00:00+00:00",
   "name": "ShockHub Speech Server",
   "author": "contact@lunauwu.net",
-  "description": "Speech recognition server for ShockHub. The desktop app streams audio to this server and receives transcripts back. Works on Pterodactyl and Pelican (Pelican can import this egg as-is).",
+  "description": "Speech recognition server for ShockHub. The desktop app streams audio to this server and receives transcripts back. Works on Pterodactyl and Pelican (Pelican can import this egg as-is). The speech-server zip includes Whisper and Vosk models plus whisper.cpp binaries, so install does not download them. Use the Node.js 20 yolk so both Whisper and Vosk can run; Vosk's native module does not build on Node 22.",
   "features": null,
   "docker_images": {
-    "Node.js 22": "ghcr.io/parkervcp/yolks:nodejs_22",
-    "Node.js 20": "ghcr.io/parkervcp/yolks:nodejs_20"
+    "Node.js 20": "ghcr.io/parkervcp/yolks:nodejs_20",
+    "Node.js 22": "ghcr.io/parkervcp/yolks:nodejs_22"
   },
   "file_denylist": [],
   "startup": "node server/index.js --bind 0.0.0.0 --port {{SERVER_PORT}} --token {{SHOCKHUB_TOKEN}} --engine {{SHOCKHUB_ENGINE}} --threads {{SHOCKHUB_THREADS}} --max-clients {{SHOCKHUB_MAX_CLIENTS}}",
@@ -22,15 +22,15 @@
   },
   "scripts": {
     "installation": {
-      "script": "#!/bin/bash\n# ShockHub speech server install (Pterodactyl / Pelican)\nset -e\ncd /mnt/server\napt-get update\napt-get install -y --no-install-recommends ca-certificates curl tar unzip xz-utils\n\nif [ -n \"${DOWNLOAD_URL}\" ]; then\n  echo \"Downloading ${DOWNLOAD_URL}\"\n  curl -fsSL -o /tmp/shockhub-speech.bin \"${DOWNLOAD_URL}\"\n  mkdir -p /tmp/shockhub-src\n  if tar -tzf /tmp/shockhub-speech.bin >/dev/null 2>&1; then\n    tar -xzf /tmp/shockhub-speech.bin -C /tmp/shockhub-src\n  else\n    unzip -q /tmp/shockhub-speech.bin -d /tmp/shockhub-src\n  fi\n  if [ -f /tmp/shockhub-src/server/index.js ]; then\n    cp -a /tmp/shockhub-src/. /mnt/server/\n  else\n    found=$(find /tmp/shockhub-src -maxdepth 3 -type f -name index.js -path '*/server/index.js' | head -n 1)\n    if [ -z \"$found\" ]; then\n      echo \"The download did not look like a ShockHub source or speech-server package.\"\n      exit 1\n    fi\n    cp -a \"$(dirname \"$(dirname \"$found\")\")/.\" /mnt/server/\n  fi\n  rm -rf /tmp/shockhub-speech.bin /tmp/shockhub-src\nfi\n\nif [ ! -f /mnt/server/server/index.js ]; then\n  echo \"server/index.js is missing. Upload the ShockHub speech server package into the server files, or set DOWNLOAD_URL to a zip or tar.gz of the repo / server pack, then reinstall.\"\n  exit 1\nfi\n\n# Install only the speech server dependencies, never the Electron app package.\necho \"Installing Node dependencies...\"\nmkdir -p /tmp/sh-deps\ncp /mnt/server/server/package.json /tmp/sh-deps/package.json\n(cd /tmp/sh-deps && npm install --omit=dev)\nrm -rf /mnt/server/node_modules\ncp -a /tmp/sh-deps/node_modules /mnt/server/node_modules\nrm -rf /tmp/sh-deps\n\nexport SHOCKHUB_ROOT=/mnt/server\nexport FETCH_MODEL_PLATFORMS=linux-x64\nif [ -f /mnt/server/scripts/fetch-model.js ]; then\n  echo \"Fetching speech models and whisper.cpp binaries...\"\n  node /mnt/server/scripts/fetch-model.js\nfi\n\nchmod +x /mnt/server/server/run.sh 2>/dev/null || true\necho \"Install finished.\"\n",
-      "container": "node:22-bookworm",
+      "script": "#!/bin/bash\n# ShockHub speech server install (Pterodactyl / Pelican)\n# Models and whisper.cpp binaries come from the uploaded (or downloaded) pack.\n# This script does not fetch them from the public internet.\nset -e\ncd /mnt/server\napt-get update\napt-get install -y --no-install-recommends ca-certificates curl tar unzip xz-utils python3 make g++\n\nif [ -n \"${DOWNLOAD_URL}\" ]; then\n  echo \"Downloading ${DOWNLOAD_URL}\"\n  curl -fsSL -o /tmp/shockhub-speech.bin \"${DOWNLOAD_URL}\"\n  mkdir -p /tmp/shockhub-src\n  if tar -tzf /tmp/shockhub-speech.bin >/dev/null 2>&1; then\n    tar -xzf /tmp/shockhub-speech.bin -C /tmp/shockhub-src\n  else\n    unzip -q /tmp/shockhub-speech.bin -d /tmp/shockhub-src\n  fi\n  if [ -f /tmp/shockhub-src/server/index.js ]; then\n    cp -a /tmp/shockhub-src/. /mnt/server/\n  else\n    found=$(find /tmp/shockhub-src -maxdepth 3 -type f -name index.js -path '*/server/index.js' | head -n 1)\n    if [ -z \"$found\" ]; then\n      echo \"The download did not look like a ShockHub source or speech-server package.\"\n      exit 1\n    fi\n    cp -a \"$(dirname \"$(dirname \"$found\")\")/.\" /mnt/server/\n  fi\n  rm -rf /tmp/shockhub-speech.bin /tmp/shockhub-src\nfi\n\nif [ ! -f /mnt/server/server/index.js ]; then\n  echo \"server/index.js is missing. Upload the ShockHub speech server zip (the one that includes models/ and whisper/) into the server files, or set DOWNLOAD_URL to that zip, then reinstall.\"\n  exit 1\nfi\n\nif [ ! -f /mnt/server/models/ggml-base.en-q8_0.bin ]; then\n  echo \"models/ggml-base.en-q8_0.bin is missing. Use the speech-server zip that includes the Whisper and Vosk models, then reinstall.\"\n  exit 1\nfi\nif [ ! -f /mnt/server/models/vosk-model-small-en-us-0.15.tar.gz ] && [ ! -d /mnt/server/models/vosk-model-small-en-us-0.15 ]; then\n  echo \"The Vosk model is missing. Use the speech-server zip that includes models, then reinstall.\"\n  exit 1\nfi\nif [ ! -f /mnt/server/whisper/linux-x64/whisper-server ]; then\n  echo \"whisper/linux-x64/whisper-server is missing. Use the speech-server zip that includes the whisper.cpp binaries, then reinstall.\"\n  exit 1\nfi\nchmod +x /mnt/server/whisper/linux-x64/whisper-server 2>/dev/null || true\n\n# Install only the speech server dependencies, never the Electron app package.\n# Include the optional Vosk engine so both engines work.\necho \"Installing Node dependencies...\"\nmkdir -p /tmp/sh-deps\ncp /mnt/server/server/package.json /tmp/sh-deps/package.json\n(cd /tmp/sh-deps && CXXFLAGS=\"-fpermissive\" npm install --omit=dev)\nif [ ! -d /tmp/sh-deps/node_modules/vosk ]; then\n  echo \"The optional vosk package did not install. Whisper will still work; install vosk later if you want that engine on the server.\"\nfi\nrm -rf /mnt/server/node_modules\ncp -a /tmp/sh-deps/node_modules /mnt/server/node_modules\nrm -rf /tmp/sh-deps\n\nchmod +x /mnt/server/server/run.sh 2>/dev/null || true\necho \"Install finished.\"\n",
+      "container": "node:20-bookworm",
       "entrypoint": "bash"
     }
   },
   "variables": [
     {
       "name": "Download URL",
-      "description": "Optional zip or tar.gz of the ShockHub repo or the speech-server pack. Leave empty if you already uploaded the files.",
+      "description": "Optional zip or tar.gz of the speech-server pack (must already include models/ and whisper/). Leave empty if you already uploaded that pack into the server files.",
       "env_variable": "DOWNLOAD_URL",
       "default_value": "",
       "user_viewable": true,

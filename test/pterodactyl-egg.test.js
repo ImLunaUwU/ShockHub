@@ -13,8 +13,12 @@ test('pterodactyl egg is valid export-shaped JSON', () => {
   assert.ok(egg.startup.includes('{{SHOCKHUB_TOKEN}}'));
   assert.ok(egg.startup.includes('--bind 0.0.0.0'));
   assert.ok(egg.docker_images['Node.js 22']);
-  assert.equal(egg.scripts.installation.container, 'node:22-bookworm');
-  assert.match(egg.scripts.installation.script, /fetch-model/);
+  assert.equal(egg.scripts.installation.container, 'node:20-bookworm');
+  const script = egg.scripts.installation.script;
+  assert.match(script, /ggml-base\.en-q8_0\.bin/);
+  assert.match(script, /vosk-model-small-en-us-0\.15/);
+  assert.match(script, /whisper\/linux-x64\/whisper-server/);
+  assert.doesNotMatch(script, /fetch-model/);
   const names = egg.variables.map((v) => v.env_variable);
   for (const need of ['SHOCKHUB_TOKEN', 'SHOCKHUB_ENGINE', 'SHOCKHUB_THREADS', 'SHOCKHUB_MAX_CLIENTS', 'DOWNLOAD_URL']) {
     assert.ok(names.includes(need), `missing variable ${need}`);
