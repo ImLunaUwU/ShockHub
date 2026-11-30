@@ -10,20 +10,29 @@
     const norm = protocol.normalizeServerUrl(base);
     if (!norm.ok) throw new Error(norm.error);
     const url = new URL(norm.url);
-    if (token) url.searchParams.set('token', token);
+    const trimmed = String(token || '').trim();
+    if (trimmed) url.searchParams.set('token', trimmed);
     return url.toString();
+  }
+
+  function openTimeoutMessage(opened) {
+    if (opened) {
+      return 'Timed out waiting for the speech server to become ready. The engine may still be loading; try again in a moment.';
+    }
+    return 'Timed out opening a WebSocket to the speech server. Check the address, or whether the connection was blocked.';
   }
 
   class VoiceServerClient {
     constructor(opts = {}) {
       this.url = opts.url || '';
-      this.token = opts.token || '';
+      this.token = String(opts.token || '').trim();
       this.hints = opts.hints || [];
       this.engine = opts.engine === 'vosk' ? 'vosk' : 'whisper';
       this.model = typeof opts.model === 'string' ? opts.model : '';
       this.fallback = (opts.fallback === false || opts.fallback === 'none') ? 'none' : 'local';
       this.maxBackoffMs = opts.maxBackoffMs ?? 8000;
       this.maxRetries = opts.maxRetries ?? 4;
+      this.openTimeoutMs = opts.openTimeoutMs || 15000;
       this.listeners = { result: [], partialresult: [], status: [], error: [], ready: [] };
       this.ws = null;
       this.wanted = false;
@@ -83,13 +92,16 @@
       if (!Socket) return Promise.reject(new Error('WebSocket is not available'));
       const ws = new Socket(target);
       this.ws = ws;
+      const openTimeoutMs = this.openTimeoutMs || 15000;
       return new Promise((resolve, reject) => {
         this._openWaiters.push({ resolve, reject });
+        let opened = false;
         const timer = setTimeout(() => {
           try { ws.close(); } catch {}
-          this._failOpen(new Error('Timed out waiting for the speech server'));
-        }, 8000);
+          this._failOpen(new Error(openTimeoutMessage(opened)));
+        }, openTimeoutMs);
         ws.addEventListener('open', () => {
+          opened = true;
           this.sendJson({
             type: 'hello',
             version: protocol.VERSION,
@@ -117,13 +129,20 @@
             } else if (msg.type === 'error') {
               this.emit('error', msg);
               this.emit('status', { status: 'error', message: msg.message || 'server error' });
-              if (msg.fatal) this._failOpen(new Error(msg.message || 'server error'));
+              if (msg.fatal) {
+                clearTimeout(timer);
+                this._failOpen(new Error(msg.message || 'server error'));
+              }
             } else if (msg.type === 'busy') {
               this.dropped += 1;
             }
           }).catch(() => {});
         });
-        ws.addEventListener('error', () => {});
+        ws.addEventListener('error', () => {
+          if (opened || this.ready) return;
+          clearTimeout(timer);
+          this._failOpen(new Error('WebSocket handshake failed. Check the address, or whether the connection was blocked.'));
+        });
         ws.addEventListener('close', (ev) => {
           clearTimeout(timer);
           this.ready = false;
@@ -266,13 +285,13 @@
     return ev?.reason || 'speech server disconnected';
   }
 
-  async function testConnection({ url, token, engine, model, hints, timeoutMs = 6000 } = {}) {
+  async function testConnection({ url, token, engine, model, hints, timeoutMs = 20000 } = {}) {
     const started = Date.now();
-    const client = new VoiceServerClient({ url, token, engine, model, hints, maxRetries: 0 });
+    const client = new VoiceServerClient({ url, token: String(token || '').trim(), engine, model, hints, maxRetries: 0, openTimeoutMs: timeoutMs });
     try {
       const info = await Promise.race([
         client.start(),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out waiting for the speech server')), timeoutMs))
+        new Promise((_, reject) => setTimeout(() => reject(new Error(openTimeoutMessage(Boolean(client.ws && client.ws.readyState === 1)))), timeoutMs + 50))
       ]);
       let latencyMs = Date.now() - started;
       try {
@@ -289,5 +308,7 @@
 
   VoiceServerClient.testConnection = testConnection;
   VoiceServerClient.connectUrl = connectUrl;
+  VoiceServerClient.openTimeoutMessage = openTimeoutMessage;
+  VoiceServerClient.closeReason = closeReason;
   return VoiceServerClient;
 });

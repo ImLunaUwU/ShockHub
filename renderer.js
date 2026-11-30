@@ -1748,7 +1748,7 @@ async function saveVoice(silent = false) {
   cfg.engine = voiceEngine?.value === 'vosk' ? 'vosk' : 'whisper';
   cfg.useServer = Boolean(voiceUseServer?.checked);
   cfg.serverAddress = (voiceServerAddress?.value || '').trim() || '127.0.0.1:47832';
-  cfg.serverToken = voiceServerToken?.value || '';
+  cfg.serverToken = (voiceServerToken?.value || '').trim();
   cfg.serverFallback = voiceServerFallback ? Boolean(voiceServerFallback.checked) : true;
   cfg.strictness = voiceStrictness?.value || 'balanced';
   await window.api.setConfig(appConfig);
@@ -1823,8 +1823,8 @@ function initVoiceUi() {
     voiceServerTest?.addEventListener('click', async () => {
       if (voiceServerTestStatus) voiceServerTestStatus.textContent = 'testing...';
       const res = await window.voiceTriggers.testServer(
-        voiceServerAddress?.value || '',
-        voiceServerToken?.value || '',
+        (voiceServerAddress?.value || '').trim(),
+        (voiceServerToken?.value || '').trim(),
         voiceEngine?.value === 'vosk' ? 'vosk' : 'whisper'
       );
       if (voiceServerTestStatus) {
