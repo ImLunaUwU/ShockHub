@@ -16,6 +16,8 @@ ShockHub is a sleek desktop shock-control hub built for speed, style, and chaos-
 ## What's New in 0.2.0
 
 - **Voice Triggers**: offline speech-to-text that fires actions when your phrases are heard, in its own tab
+- **Whisper engine**: default speech engine (whisper.cpp, `base.en`); much better with accents and crowded audio. Vosk stays as a lighter fallback you can switch to
+- **Fuzzy matching**: Exact, Strict, Balanced (default) or Loose, set globally or per phrase
 - **Per-app audio capture**: listen to just the apps you pick (e.g. only VRChat), or the whole system, or a mic
 - **New shocker picker**: one consistent picker everywhere you choose shockers
 - **Grouped action log**: one entry per command instead of one line per shocker, with per-shocker failures
@@ -43,13 +45,15 @@ ShockHub is a sleek desktop shock-control hub built for speed, style, and chaos-
 Its own **Voice Triggers** tab. Speech recognition runs locally, so nothing is sent to the cloud.
 
 - **Engine** (pick one):
-  - **Whisper** (default): whisper.cpp with the `base.en` model; much better with accents and busy audio, uses more CPU while people talk
-  - **Vosk**: lightweight fallback for weaker PCs
-- **Fuzzy matching**: a global setting (and optional per-phrase override) for how close a heard phrase has to be:
+  - **Whisper** (default): whisper.cpp with the `base.en` model, running on CPU; much better with accents and busy audio, uses more CPU while people talk
+  - **Vosk**: lightweight fallback for weaker PCs. If Whisper fails to start, switch to Vosk
+- **Matching** (global, with an optional per-phrase override):
   - `Exact`: word for word
   - `Strict`: small slips like `good gurl`
   - `Balanced` (default): similar-sounding words like `could girl`
   - `Loose`: rough near-misses, with more false triggers
+- Phrases shorter than 4 letters always use Exact, so they don't fire by accident
+- Whisper is primed with your trigger phrases, so those words are more likely to come through correctly
 
 - **Audio source** (pick one):
   - **Whole system audio**: everything you hear (Windows loopback, or the default output monitor on Linux)
@@ -122,7 +126,7 @@ Run `ShockHub-<version> Setup.exe`. The installer isn't code-signed, so SmartScr
 
 ```bash
 npm install
-npm start            # downloads the speech model on first run
+npm start            # downloads the speech models on first run
 npm run lint
 npm test
 npm run make:win     # Windows installer (on Linux this needs wine + mono)
