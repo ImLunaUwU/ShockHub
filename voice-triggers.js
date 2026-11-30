@@ -26,7 +26,11 @@
   let haltedByEmergency = false;
   const lastFiredAt = new Map();
   let firedThisUtterance = new Map(); // streamId -> Set(trigger ids)
-  const appRecognizers = new Map(); // streamId -> recognizer (per-application capture)
+  const appRecognizers = new Map(); // kept for fallback cleanup; capture now uses one mixed session
+  let pcmMixer = null;
+  const dedupe = (typeof window !== 'undefined' && window.voiceDedupe)
+    ? window.voiceDedupe.create()
+    : { isRepeatPartial: () => false, rememberPartial() {}, shouldEmitFinal: () => true, shouldFire: () => true, reset() {} };
   let unsubscribePcm = null;
   let appCaptureActive = false;
   let unsubscribeAppStatus = null;
@@ -120,6 +124,13 @@
 
   function handleText(text, isFinal, streamId = 'main') {
     if (!text) return;
+    if (!isFinal) {
+      if (dedupe.isRepeatPartial(text)) return;
+      dedupe.rememberPartial(text);
+    } else if (!dedupe.shouldEmitFinal(text)) {
+      firedThisUtterance.delete(streamId);
+      return;
+    }
     emit(transcriptListeners, { text, final: isFinal, streamId });
     if (!running || haltedByEmergency) return;
 
@@ -128,6 +139,7 @@
     const matches = window.voiceMatcher.findMatches(text, config.triggers, { strictness: config.strictness });
     for (const trig of matches) {
       if (fired.has(trig.id)) continue;
+      if (!dedupe.shouldFire(trig.id)) continue;
       fired.add(trig.id);
       fireTrigger(trig, text).catch((error) => {
         console.error('[voice] trigger failed', error);
@@ -199,9 +211,10 @@
     await prepareLocalEngine(fb);
     appRecognizers.forEach((r) => { try { r.remove(); } catch {} });
     appRecognizers.clear();
-    if (recognizer && audioContext) {
+    if (recognizer) {
       try { recognizer.remove(); } catch {}
-      recognizer = makeRecognizer(audioContext.sampleRate, 'main');
+      const rate = audioContext?.sampleRate || 16000;
+      recognizer = makeRecognizer(rate, 'main');
     }
     setStatus('listening', `listening (local ${fb === 'vosk' ? 'Vosk' : 'Whisper'} fallback)`);
   }
@@ -257,14 +270,28 @@
   async function startAppCapture(systemMode = false) {
     const keys = systemMode ? ['@system'] : (Array.isArray(config.appKeys) ? config.appKeys : []);
     if (!keys.length) throw new Error('Pick at least one application to listen to');
+    // Mix every captured PID/app into one session so recognition (local or offloaded)
+    // sees a single stream, the same way loopback / input-device capture does.
+    if (recognizer) { try { recognizer.remove(); } catch {} }
+    recognizer = makeRecognizer(16000, 'main');
+    try { pcmMixer?.stop(); } catch {}
+    const Mixer = (typeof window !== 'undefined' && window.StreamMixer) ? window.StreamMixer : null;
+    pcmMixer = Mixer
+      ? Mixer.create({
+        rate: 16000,
+        frameMs: 100,
+        onMixed: (samples, rate) => {
+          try { recognizer?.acceptWaveformFloat(samples, rate || 16000); } catch {}
+        }
+      })
+      : null;
     unsubscribePcm = window.api.onVoicePcm(({ streamId, samples }) => {
       if (!running) return;
-      let rec = appRecognizers.get(streamId);
-      if (!rec) {
-        rec = makeRecognizer(16000, streamId);
-        appRecognizers.set(streamId, rec);
+      if (pcmMixer) {
+        pcmMixer.accept(streamId, samples);
+        return;
       }
-      try { rec.acceptWaveformFloat(samples, 16000); } catch {}
+      try { recognizer?.acceptWaveformFloat(samples, 16000); } catch {}
     });
     unsubscribeAppStatus = window.api.onVoiceAppStatus(({ streams, apps }) => {
       if (!running) return;
@@ -345,12 +372,15 @@
     unsubscribePcm = null; unsubscribeAppStatus = null;
     if (appCaptureActive) window.api?.voiceStopApps?.().catch(() => {});
     appCaptureActive = false;
+    try { pcmMixer?.stop(); } catch {}
+    pcmMixer = null;
     appRecognizers.forEach((r) => { try { r.remove(); } catch {} });
     appRecognizers.clear();
     try { serverClient?.remove(); } catch {}
     serverClient = null;
     usingFallback = false;
     firedThisUtterance = new Map();
+    try { dedupe.reset(); } catch {}
     setStatus('stopped', reason);
   }
 

@@ -1533,8 +1533,18 @@ function syncVoiceControls() {
       ? 'Vosk uses little CPU but struggles when several people talk at once.'
       : 'Whisper (base.en) runs on your CPU; it uses more CPU while people are talking. Switch to Vosk if your PC struggles.';
     voiceEngineHint.textContent = cfg.useServer
-      ? 'Audio stays on this PC. Recognition uses the engine above, but runs on the server. Enter a host:port, or ws:// / wss:// for a hosted box.'
+      ? 'Audio is captured on this PC and streamed to your speech server; only text comes back. Recognition uses the engine above. Enter a host:port, or ws:// / wss:// for a hosted box.'
       : engineHint;
+  }
+  const titleHint = document.getElementById('voiceTitleHint');
+  if (titleHint) {
+    titleHint.textContent = cfg.useServer ? 'speech-to-text on your server' : 'offline speech-to-text';
+  }
+  const transcriptHint = document.getElementById('voiceTranscriptHint');
+  if (transcriptHint) {
+    transcriptHint.textContent = cfg.useServer
+      ? 'Audio is captured on this PC and streamed to your speech server; only text comes back. Matching stays on this PC and ignores case and punctuation.'
+      : 'Speech recognition runs fully offline on this PC (Whisper or Vosk). Matching stays on this PC and ignores case and punctuation.';
   }
 }
 

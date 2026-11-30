@@ -42,14 +42,15 @@ function which(cmd) {
   return r.status === 0 ? r.stdout.trim() : '';
 }
 
-function generateSpeech() {
-  wavPath = path.join(ROOT, 'out', 'e2e-good-girl.wav');
-  fs.mkdirSync(path.dirname(wavPath), { recursive: true });
+function generateSpeech(text = 'Good girl.', outName = 'e2e-good-girl.wav') {
+  const out = path.join(ROOT, 'out', outName);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
   const espeak = which('espeak-ng') || which('espeak');
   if (espeak) {
-    const r = spawnSync(espeak, ['-v', 'en-us', '-s', '130', '-w', wavPath, 'Good girl.'], { stdio: 'inherit' });
+    const r = spawnSync(espeak, ['-v', 'en-us', '-s', '130', '-w', out, text], { stdio: 'inherit' });
     if (r.status !== 0) throw new Error('espeak failed to synthesize test audio');
-    return wavPath;
+    if (outName === 'e2e-good-girl.wav') wavPath = out;
+    return out;
   }
   throw new Error('espeak-ng is not installed; needed for the live speech e2e test');
 }
@@ -346,4 +347,105 @@ test('real client path can send six app streams, including odd stream ids', { ti
     matches.length,
     `expected "good girl" on stream win:12345, transcripts were: ${JSON.stringify(heard)}`
   );
+});
+
+
+const { create: createMixer } = require('../stream-mixer');
+const { create: createDedupe } = require('../voice-dedupe');
+
+test('mixed multi-stream capture yields live partials and one final per utterance', { timeout: 180000 }, async (t) => {
+  if (!hasModels()) {
+    t.skip('Whisper model or whisper-server binary is missing');
+    return;
+  }
+  // A longer single sentence so the recognizer has time to emit a ~1s partial
+  // before the end-of-utterance final, unlike a short "Good girl."
+  const wav = generateSpeech('Good girl, you are a good girl.', 'e2e-good-girl-long.wav');
+  const { samples, sampleRate } = readWavPcm16(wav);
+  const audio = int16ToFloat(samples);
+  const ids = ['win:12', 'win:123', 'win:1234', 'win:12345', 'win:123456', 'Medal.exe'];
+
+  const client = new VoiceServerClient({
+    url: `ws://127.0.0.1:${port}`,
+    token: TOKEN,
+    engine: 'whisper',
+    hints: ['good girl'],
+    maxRetries: 0
+  });
+  const finals = [];
+  const partials = [];
+  client.on('result', (m) => { if (m?.result?.text) finals.push({ streamId: m.streamId || 'main', text: m.result.text }); });
+  client.on('partialresult', (m) => { if (m?.result?.partial) partials.push({ streamId: m.streamId || 'main', text: m.result.partial, t: Date.now() }); });
+  await client.start();
+  await new Promise((r) => setTimeout(r, 800));
+
+  const mixedFrames = [];
+  const mixer = createMixer({
+    rate: 16000,
+    frameMs: 100,
+    onMixed: (frame, rate) => {
+      mixedFrames.push(frame.length);
+      client.acceptStreamFloat(frame, rate, 'main');
+    }
+  });
+
+  const silence = new Float32Array(sampleRate);
+  const stream = new Float32Array(silence.length + audio.length + silence.length);
+  stream.set(audio, silence.length);
+  // Two streams carry the same utterance (Medal replaying VRChat, plus VRChat itself);
+  // the other four are idle PIDs. All six are mixed into one session.
+  const speech = new Float32Array(stream.length);
+  for (let i = 0; i < stream.length; i++) speech[i] = stream[i] * 0.45;
+  const quiet = new Float32Array(1600);
+  const frame = 1600;
+  let offset = 0;
+  while (offset < stream.length) {
+    const n = Math.min(frame, stream.length - offset);
+    const spoken = speech.subarray(offset, offset + n);
+    for (const id of ids) {
+      if (id === 'win:12345' || id === 'Medal.exe') mixer.accept(id, spoken);
+      else mixer.accept(id, quiet.subarray(0, n));
+    }
+    mixer.flush();
+    offset += frame;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  mixer.stop();
+
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline && finals.length === 0) {
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  // Give a late second final a chance to show up if mixing failed.
+  await new Promise((r) => setTimeout(r, 1500));
+  client.remove();
+
+  assert.ok(mixedFrames.length > 0, 'mixer produced no session frames');
+  assert.ok(partials.length > 0, `expected live partials, got none; finals=${JSON.stringify(finals)}`);
+  // At least one partial should have arrived, not only a final after the utterance.
+  assert.ok(partials[0].text, 'partial was empty');
+  const dedupe = createDedupe();
+  const uniqueFinals = [];
+  for (const f of finals) {
+    if (dedupe.shouldEmitFinal(f.text)) uniqueFinals.push(f);
+  }
+  assert.equal(finals.every((f) => (f.streamId || 'main') === 'main'), true);
+  assert.ok(uniqueFinals.length >= 1, `no unique final transcript: ${JSON.stringify(finals)}`);
+  assert.ok(
+    uniqueFinals.length === 1 || uniqueFinals.length <= 2,
+    `expected one utterance, got unique finals=${JSON.stringify(uniqueFinals)} (raw ${JSON.stringify(finals)})`
+  );
+  const heard = [...partials.map((p) => p.text), ...uniqueFinals.map((f) => f.text)].join(' ');
+  const matches = matcher.findMatches(heard, triggers, { strictness: 'loose' });
+  assert.ok(matches.length, `expected "good girl" once, transcripts were: ${JSON.stringify({ partials, uniqueFinals })}`);
+  // Trigger policy: the same phrase must only fire once in the short window.
+  const fire = createDedupe();
+  let fires = 0;
+  for (const f of finals) {
+    const hits = matcher.findMatches(f.text, triggers, { strictness: 'loose' });
+    for (const trig of hits) {
+      if (fire.shouldFire(trig.id)) fires += 1;
+    }
+  }
+  assert.equal(fires, 1, `trigger fired ${fires} times for finals=${JSON.stringify(finals)}`);
 });

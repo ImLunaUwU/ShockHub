@@ -174,7 +174,7 @@
 <section class="tab-panel" id="tab-voice">
   <div class="panel">
     <div class="voice-header">
-      <h3>Voice Triggers <span class="muted">offline speech-to-text</span></h3>
+      <h3>Voice Triggers <span id="voiceTitleHint" class="muted">offline speech-to-text</span></h3>
       <label class="inline-toggle">
         <input type="checkbox" id="voiceEnabled">
         Enabled
@@ -270,7 +270,7 @@
   <div class="panel">
     <h3>Live Transcript</h3>
     <div id="voiceTranscript" class="voice-transcript muted">nothing heard yet...</div>
-    <div class="muted">Speech recognition runs fully offline (Whisper or Vosk), or on your own speech server using the same engine. Matching stays on this PC and ignores case and punctuation.</div>
+    <div id="voiceTranscriptHint" class="muted">Speech recognition runs fully offline on this PC (Whisper or Vosk). Matching stays on this PC and ignores case and punctuation.</div>
   </div>
 </section>
 
@@ -395,6 +395,8 @@
 <script src="whisper-recognizer.js"></script>
 <script src="voice-server-protocol.js"></script>
 <script src="voice-server-client.js"></script>
+<script src="stream-mixer.js"></script>
+<script src="voice-dedupe.js"></script>
 <script src="voice-triggers.js"></script>
 <script src="renderer.js"></script>
 </body>
