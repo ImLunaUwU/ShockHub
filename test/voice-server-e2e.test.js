@@ -203,3 +203,147 @@ test('streams synthesized speech and fires the good girl trigger', { timeout: 18
 test('token helper still rejects a near-miss', () => {
   assert.equal(tokenAllowed('e2e-test-token-pleas', [TOKEN]), false);
 });
+
+const { WebSocket } = require('ws');
+const protocol = require('../voice-server-protocol');
+
+function waitOpen(ws) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('websocket open timed out')), 4000);
+    ws.once('open', () => { clearTimeout(t); resolve(); });
+    ws.once('error', (err) => { clearTimeout(t); reject(err); });
+  });
+}
+
+function waitJson(ws, type, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`timed out waiting for ${type}`)), timeoutMs);
+    const onMsg = (data, isBinary) => {
+      if (isBinary) return;
+      let msg;
+      try { msg = JSON.parse(String(data)); } catch { return; }
+      if (msg?.type === type) {
+        clearTimeout(t);
+        ws.off('message', onMsg);
+        resolve(msg);
+      }
+    };
+    ws.on('message', onMsg);
+  });
+}
+
+function oddOffsetCopy(bytes) {
+  const wrap = new Uint8Array(bytes.length + 3);
+  wrap.set(bytes, 1);
+  return wrap.subarray(1, 1 + bytes.length);
+}
+
+test('a bad audio frame does not crash the server', async () => {
+  const errors = [];
+  const onUncaught = (err) => { errors.push(err); };
+  process.on('uncaughtException', onUncaught);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}${protocol.STREAM_PATH}?token=${encodeURIComponent(TOKEN)}`);
+  try {
+    await waitOpen(ws);
+    const readyP = waitJson(ws, 'ready');
+    ws.send(JSON.stringify({ type: 'hello', token: TOKEN, engine: 'whisper', hints: [] }));
+    await readyP;
+
+    const pcm = new Int16Array(320);
+    const oddId = protocol.encodeAudio('win:12345', pcm);
+    ws.send(oddOffsetCopy(oddId));
+    const oddLen = new Uint8Array(oddId.length + 1);
+    oddLen.set(oddId);
+    ws.send(oddLen);
+    ws.send(Buffer.from([1, 40, 65])); // id length overruns the buffer
+    ws.send(Buffer.from([9, 1, 2, 3, 4]));
+    const errorOrNone = waitJson(ws, 'error', 1000).then((m) => m).catch(() => null);
+    const pingT = Date.now();
+    const pongP = waitJson(ws, 'pong');
+    ws.send(JSON.stringify({ type: 'ping', t: pingT }));
+    const pong = await pongP;
+    assert.equal(pong.t, pingT);
+    await errorOrNone;
+
+    const res = await get('/health');
+    assert.equal(res.status, 200);
+    assert.equal(JSON.parse(res.body).ok, true);
+    assert.equal(ws.readyState, WebSocket.OPEN);
+    assert.equal(errors.length, 0);
+  } finally {
+    process.off('uncaughtException', onUncaught);
+    try { ws.close(); } catch {}
+  }
+});
+
+test('real client path can send six app streams, including odd stream ids', { timeout: 180000 }, async (t) => {
+  const ids = ['win:12', 'win:123', 'win:1234', 'win:12345', 'win:123456', 'Medal.exe'];
+  const client = new VoiceServerClient({
+    url: `ws://127.0.0.1:${port}`,
+    token: TOKEN,
+    engine: 'whisper',
+    hints: ['good girl'],
+    maxRetries: 0
+  });
+  const finals = [];
+  const partials = [];
+  client.on('result', (m) => finals.push(m));
+  client.on('partialresult', (m) => partials.push(m));
+  await client.start();
+
+  const tone = new Float32Array(1600);
+  for (let i = 0; i < tone.length; i++) tone[i] = Math.sin(i * 0.15) * 0.2;
+  for (const id of ids) {
+    client.acceptStreamFloat(tone, 16000, id);
+  }
+  // Same payload the app would send, but placed at an odd offset like a sliced socket buffer.
+  const raw = protocol.encodeAudio('win:12345', protocol.floatToInt16(tone));
+  assert.equal((2 + Buffer.byteLength('win:12345', 'utf8')) % 2, 1);
+  client.ws.send(oddOffsetCopy(raw));
+
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(client.ws && client.ws.readyState === 1, 'client dropped after multi-stream audio');
+  const health = JSON.parse((await get('/health')).body);
+  assert.equal(health.ok, true);
+  assert.ok(health.clients >= 1);
+
+  if (!hasModels()) {
+    t.skip('Whisper model or whisper-server binary is missing; crash/handshake checks already passed');
+    client.remove();
+    return;
+  }
+
+  const wav = wavPath && fs.existsSync(wavPath) ? wavPath : generateSpeech();
+  const { samples, sampleRate } = readWavPcm16(wav);
+  const audio = int16ToFloat(samples);
+  const silence = new Float32Array(sampleRate);
+  const stream = new Float32Array(silence.length + audio.length + silence.length);
+  stream.set(audio, silence.length);
+  const frame = 1600;
+  let offset = 0;
+  while (offset < stream.length) {
+    const chunk = stream.subarray(offset, offset + frame);
+    client.acceptStreamFloat(chunk, sampleRate, 'win:12345');
+    // Keep the other five streams alive so the server has six recognizers at once.
+    for (const id of ids) {
+      if (id === 'win:12345') continue;
+      client.acceptStreamFloat(new Float32Array(frame), 16000, id);
+    }
+    offset += frame;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline && !finals.some((m) => (m?.result?.text || '') && (m.streamId || 'main') === 'win:12345')) {
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  client.remove();
+
+  const tagged = [...partials, ...finals].filter((m) => (m.streamId || 'main') === 'win:12345');
+  const heard = tagged.map((m) => m?.result?.text || m?.result?.partial || '').join(' ');
+  assert.ok(tagged.length, `no transcript tagged win:12345 (finals=${JSON.stringify(finals)} partials=${JSON.stringify(partials)})`);
+  const matches = matcher.findMatches(heard, triggers, { strictness: 'loose' });
+  assert.ok(
+    matches.length,
+    `expected "good girl" on stream win:12345, transcripts were: ${JSON.stringify(heard)}`
+  );
+});

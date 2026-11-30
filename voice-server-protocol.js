@@ -54,15 +54,55 @@
     return out;
   }
 
+  function asBytes(buf) {
+    if (!buf) return null;
+    if (buf instanceof Uint8Array) return buf;
+    if (buf instanceof ArrayBuffer) return new Uint8Array(buf);
+    if (Array.isArray(buf)) {
+      const total = buf.reduce((n, p) => n + (p?.byteLength || p?.length || 0), 0);
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (const part of buf) {
+        const bytes = part instanceof Uint8Array ? part : new Uint8Array(part);
+        out.set(bytes, off);
+        off += bytes.length;
+      }
+      return out;
+    }
+    if (typeof buf === 'object' && buf.buffer instanceof ArrayBuffer && Number.isInteger(buf.byteLength)) {
+      return new Uint8Array(buf.buffer, buf.byteOffset || 0, buf.byteLength);
+    }
+    try { return new Uint8Array(buf); } catch { return null; }
+  }
+
+  // Int16Array requires a 2-byte aligned offset. A length-prefixed stream id
+  // (or a WebSocket buffer sliced at an odd offset) can make PCM start on an
+  // odd byte, so copy into a fresh buffer when the view would be unaligned.
+  function int16FromPcm(pcm) {
+    const even = pcm.byteLength - (pcm.byteLength % 2);
+    if (even <= 0) return new Int16Array(0);
+    if (pcm.byteOffset % 2 === 0) {
+      return new Int16Array(pcm.buffer, pcm.byteOffset, even / 2);
+    }
+    const copy = new Uint8Array(even);
+    copy.set(even === pcm.byteLength ? pcm : pcm.subarray(0, even));
+    return new Int16Array(copy.buffer);
+  }
+
   function decodeAudio(buf) {
-    const data = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-    if (data.length < 2 || data[0] !== AUDIO_TYPE) return null;
-    const idLen = data[1];
-    if (data.length < 2 + idLen) return null;
-    const streamId = decodeUtf8(data.subarray(2, 2 + idLen)) || 'main';
-    const pcm = data.subarray(2 + idLen);
-    if (pcm.length % 2) return null;
-    return { streamId, samples: new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2) };
+    try {
+      const data = asBytes(buf);
+      if (!data || data.length < 2 || data[0] !== AUDIO_TYPE) return null;
+      const idLen = data[1];
+      if (idLen > 255 || data.length < 2 + idLen) return null;
+      const pcmStart = 2 + idLen;
+      if (data.length - pcmStart > MAX_BUFFERED_BYTES) return null;
+      const streamId = decodeUtf8(data.subarray(2, pcmStart)) || 'main';
+      const samples = int16FromPcm(data.subarray(pcmStart));
+      return { streamId, samples };
+    } catch {
+      return null;
+    }
   }
 
   function floatToInt16(float32) {

@@ -55,3 +55,80 @@ test('splitTokens handles commas and spaces', () => {
   assert.deepEqual(protocol.splitTokens('a, b  c'), ['a', 'b', 'c']);
   assert.deepEqual(protocol.splitTokens(''), []);
 });
+
+function rawDecode(buf) {
+  // The pre-fix view: this is what crashed the panel when PCM started on an odd byte.
+  const data = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  const idLen = data[1];
+  const pcm = data.subarray(2 + idLen);
+  return new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2);
+}
+
+test('decodeAudio accepts odd-length stream ids without throwing', () => {
+  const pcm = new Int16Array([0, 1, -2, 32767, -32768]);
+  for (const id of ['a', 'Medal.exe', 'win:12345', 'win:54321']) {
+    assert.equal((2 + Buffer.byteLength(id, 'utf8')) % 2, 1, id);
+    const buf = protocol.encodeAudio(id, pcm);
+    assert.equal(buf.byteOffset + 2 + id.length, buf.byteOffset + 2 + Buffer.byteLength(id, 'utf8'));
+    assert.throws(() => rawDecode(buf), /multiple of 2|offset/i);
+    const decoded = protocol.decodeAudio(buf);
+    assert.ok(decoded, id);
+    assert.equal(decoded.streamId, id);
+    assert.deepEqual(Array.from(decoded.samples), Array.from(pcm));
+  }
+});
+
+test('decodeAudio copies when the frame sits at an odd byteOffset', () => {
+  const pcm = new Int16Array([9, -8, 7, -6]);
+  const frame = protocol.encodeAudio('vrchat', pcm); // even id, PCM at even offset in a fresh buffer
+  assert.doesNotThrow(() => rawDecode(frame));
+  const wrap = new Uint8Array(frame.length + 3);
+  wrap.set(frame, 1); // odd offset in the parent buffer
+  const sliced = wrap.subarray(1, 1 + frame.length);
+  assert.equal(sliced.byteOffset % 2, 1);
+  assert.throws(() => rawDecode(sliced), /multiple of 2|offset/i);
+  const decoded = protocol.decodeAudio(sliced);
+  assert.equal(decoded.streamId, 'vrchat');
+  assert.deepEqual(Array.from(decoded.samples), Array.from(pcm));
+
+  const fromNode = Buffer.alloc(frame.length + 5);
+  Buffer.from(frame).copy(fromNode, 1);
+  const oddBuf = fromNode.subarray(1, 1 + frame.length);
+  assert.equal(oddBuf.byteOffset % 2, 1);
+  const again = protocol.decodeAudio(oddBuf);
+  assert.deepEqual(Array.from(again.samples), Array.from(pcm));
+});
+
+test('decodeAudio keeps the even prefix when the PCM length is odd', () => {
+  const pcm = new Int16Array([1, 2, 3]);
+  const frame = protocol.encodeAudio('win:12345', pcm);
+  const odd = new Uint8Array(frame.length + 1);
+  odd.set(frame);
+  odd[odd.length - 1] = 0x7f;
+  const decoded = protocol.decodeAudio(odd);
+  assert.ok(decoded);
+  assert.equal(decoded.streamId, 'win:12345');
+  assert.deepEqual(Array.from(decoded.samples), Array.from(pcm));
+  assert.equal(protocol.decodeAudio(protocol.encodeAudio('x', new Int16Array(0))).samples.length, 0);
+});
+
+test('decodeAudio rejects invalid frames', () => {
+  assert.equal(protocol.decodeAudio(new Uint8Array([1])), null);
+  assert.equal(protocol.decodeAudio(new Uint8Array([2, 1, 65, 0, 0])), null);
+  assert.equal(protocol.decodeAudio(new Uint8Array([1, 10, 65])), null);
+  assert.equal(protocol.decodeAudio(null), null);
+  assert.equal(protocol.decodeAudio(new Uint8Array(0)), null);
+});
+
+test('encode and decode six concurrent app streams with mixed id lengths', () => {
+  const ids = ['win:12', 'win:123', 'win:1234', 'win:12345', 'win:123456', 'Medal.exe'];
+  const lengths = ids.map((id) => 2 + Buffer.byteLength(id, 'utf8'));
+  assert.ok(lengths.some((n) => n % 2 === 1));
+  assert.ok(lengths.some((n) => n % 2 === 0));
+  ids.forEach((id, i) => {
+    const pcm = new Int16Array([i, -i, 1000 + i, -32768, 32767]);
+    const decoded = protocol.decodeAudio(protocol.encodeAudio(id, pcm));
+    assert.equal(decoded.streamId, id);
+    assert.deepEqual(Array.from(decoded.samples), Array.from(pcm));
+  });
+});

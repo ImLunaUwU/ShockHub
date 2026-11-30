@@ -126,7 +126,15 @@ function start(cfg = parseArgs()) {
     }, 8000);
 
     ws.on('message', (data, isBinary) => {
-      if (isBinary || data instanceof Buffer && data.length && data[0] === protocol.AUDIO_TYPE) {
+      try {
+        handleMessage(data, isBinary);
+      } catch (error) {
+        safeSend(ws, { type: 'error', message: error.message || String(error) });
+      }
+    });
+
+    function handleMessage(data, isBinary) {
+      if (isBinary || (data instanceof Buffer && data.length && data[0] === protocol.AUDIO_TYPE)) {
         if (!session.helloed || !session.authed) return;
         const frame = protocol.decodeAudio(data);
         if (!frame || !frame.samples.length) return;
@@ -150,7 +158,7 @@ function start(cfg = parseArgs()) {
           try { ws.close(4002, error.message || 'config failed'); } catch {}
           return;
         }
-        ws.send(JSON.stringify({
+        safeSend(ws, {
           type: 'ready',
           engine: session.engine,
           model: session.model || '',
@@ -158,11 +166,11 @@ function start(cfg = parseArgs()) {
           version: protocol.VERSION,
           sampleRate: 16000,
           engines: enginesAvailable()
-        }));
+        });
         return;
       }
       if (msg?.type === 'ping') {
-        ws.send(JSON.stringify({ type: 'pong', t: msg.t }));
+        safeSend(ws, { type: 'pong', t: msg.t });
         return;
       }
       if (msg?.type === 'hints' || msg?.type === 'config') {
@@ -172,7 +180,7 @@ function start(cfg = parseArgs()) {
         }
         if (msg.type === 'config') safeSend(ws, { type: 'config-ok', engine: session.engine, model: session.model || '' });
       }
-    });
+    }
 
     ws.on('close', () => {
       clearTimeout(helloTimer);
