@@ -1,0 +1,27 @@
+services:
+  speech:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: shockhub-speech:0.2.1
+    ports:
+      - "${SHOCKHUB_PORT:-47832}:47832"
+    environment:
+      SHOCKHUB_BIND: 0.0.0.0
+      SHOCKHUB_PORT: 47832
+      SHOCKHUB_TOKEN: ${SHOCKHUB_TOKEN:-changeme}
+      SHOCKHUB_ENGINE: ${SHOCKHUB_ENGINE:-whisper}
+      SHOCKHUB_THREADS: ${SHOCKHUB_THREADS:-4}
+      SHOCKHUB_MAX_CLIENTS: ${SHOCKHUB_MAX_CLIENTS:-8}
+    volumes:
+      - shockhub-models:/app/models
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:47832/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 8
+      start_period: 40s
+
+volumes:
+  shockhub-models:

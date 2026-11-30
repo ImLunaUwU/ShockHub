@@ -1,7 +1,7 @@
 {
   "name": "shockhub",
   "productName": "ShockHub",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "ShockHub desktop controller",
   "main": "main.js",
   "author": "Luna",
@@ -11,7 +11,9 @@
     "dev": "electron-forge start",
     "fetch-model": "node scripts/fetch-model.js",
     "lint": "node scripts/lint.js",
-    "test": "node --test test/",
+    "test": "node --test test/*.js",
+    "server": "node server/index.js",
+    "server:pack": "node scripts/pack-server.js",
     "prestart": "npm run fetch-model",
     "prepackage": "npm run fetch-model",
     "premake": "npm run fetch-model",
@@ -58,7 +60,9 @@
           "^/actions\\.log$",
           "^/models($|/)",
           "^/test($|/)",
-          "^/whisper($|/)"
+          "^/whisper($|/)",
+          "^/server($|/)",
+          "^/scripts/pack-server\\.js$"
         ],
         "extraResource": [
           "models",

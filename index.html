@@ -191,7 +191,30 @@
       <select id="voiceEngine" style="flex:1">
         <option value="whisper">Whisper (more accurate, handles crowded audio better)</option>
         <option value="vosk">Vosk (lighter, for weaker PCs)</option>
+        <option value="server">Server (offload recognition to a local or hosted server)</option>
       </select>
+    </div>
+    <div id="voiceServerRow" class="voice-server" style="display:none;">
+      <div class="integration-row">
+        <label for="voiceServerUrl">Server URL</label>
+        <input id="voiceServerUrl" placeholder="ws://127.0.0.1:47832" style="flex:1" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="integration-row">
+        <label for="voiceServerToken">Auth token</label>
+        <input id="voiceServerToken" type="password" placeholder="needed unless the server is localhost-only" style="flex:1" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="integration-row">
+        <label for="voiceServerFallback">If server is down</label>
+        <select id="voiceServerFallback" style="flex:1">
+          <option value="whisper">Fall back to local Whisper</option>
+          <option value="vosk">Fall back to local Vosk</option>
+          <option value="none">Don't fall back (keep retrying)</option>
+        </select>
+      </div>
+      <div class="integration-row">
+        <button class="secondary" id="voiceServerTest" type="button">Test connection</button>
+        <span id="voiceServerTestStatus" class="muted"></span>
+      </div>
     </div>
     <div class="integration-row">
       <label for="voiceStrictness">Matching</label>
@@ -244,7 +267,7 @@
   <div class="panel">
     <h3>Live Transcript</h3>
     <div id="voiceTranscript" class="voice-transcript muted">nothing heard yet...</div>
-    <div class="muted">Speech recognition runs fully offline (Whisper or Vosk, English). Matching ignores case and punctuation.</div>
+    <div class="muted">Speech recognition runs fully offline (Whisper or Vosk) or on your own speech server. Matching stays on this PC and ignores case and punctuation.</div>
   </div>
 </section>
 
@@ -367,6 +390,8 @@
 <script src="node_modules/vosk-browser/dist/vosk.js"></script>
 <script src="voice-matcher.js"></script>
 <script src="whisper-recognizer.js"></script>
+<script src="voice-server-protocol.js"></script>
+<script src="voice-server-client.js"></script>
 <script src="voice-triggers.js"></script>
 <script src="renderer.js"></script>
 </body>

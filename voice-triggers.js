@@ -1,11 +1,14 @@
-// Voice / audio command triggers: local speech-to-text (Vosk WASM) + phrase matching.
+// Voice / audio command triggers: local speech-to-text (Whisper / Vosk) or a remote speech server, plus phrase matching.
 (function() {
   let config = {
     enabled: false,
     source: 'loopback', // 'loopback' (whole system audio), 'apps' (chosen processes) or 'device'
     deviceId: '',
     appKeys: [],
-    engine: 'whisper', // 'whisper' (default, more accurate) or 'vosk' (lighter fallback)
+    engine: 'whisper', // 'whisper' (default), 'vosk' (lighter), or 'server' (remote)
+    serverUrl: 'ws://127.0.0.1:47832',
+    serverToken: '',
+    serverFallback: 'whisper', // 'whisper', 'vosk', or 'none'
     strictness: 'balanced', // global fuzzy-match tolerance; phrases may override
     triggers: []
   };
@@ -26,6 +29,9 @@
   let unsubscribePcm = null;
   let appCaptureActive = false;
   let unsubscribeAppStatus = null;
+  let serverClient = null;
+  let activeEngine = 'whisper';
+  let usingFallback = false;
   const transcriptListeners = [];
   const statusListeners = [];
   const fireListeners = [];
@@ -135,8 +141,12 @@
     return phrases.length ? `${[...new Set(phrases)].join(', ')}.` : '';
   }
 
-  function makeRecognizer(sampleRate, streamId) {
-    const rec = config.engine === 'vosk'
+  function hintList() {
+    return (config.triggers || []).filter((t) => t.enabled !== false && t.phrase).map((t) => String(t.phrase).trim()).filter(Boolean);
+  }
+
+  function makeLocalRecognizer(sampleRate, streamId, engine) {
+    const rec = engine === 'vosk'
       ? new model.KaldiRecognizer(sampleRate)
       : new window.WhisperRecognizer(sampleRate, {
         transcribe: async (audio, optional) => {
@@ -148,6 +158,94 @@
     rec.on('result', (m) => handleText(m?.result?.text || '', true, streamId));
     rec.on('partialresult', (m) => handleText(m?.result?.partial || '', false, streamId));
     return rec;
+  }
+
+  function makeRecognizer(sampleRate, streamId) {
+    if (activeEngine === 'server' && serverClient) {
+      return {
+        acceptWaveform(buffer) { serverClient.acceptStreamFloat(buffer.getChannelData(0), buffer.sampleRate, streamId); },
+        acceptWaveformFloat(samples, rate) { serverClient.acceptStreamFloat(samples, rate, streamId); },
+        on() {},
+        remove() {},
+        setWords() {}
+      };
+    }
+    return makeLocalRecognizer(sampleRate, streamId, activeEngine);
+  }
+
+  async function prepareLocalEngine(engine) {
+    if (engine === 'vosk') {
+      await ensureModel();
+      return;
+    }
+    setStatus('loading', 'starting Whisper...');
+    const warm = await window.api.whisperWarmup();
+    if (!warm?.ok) throw new Error(`Whisper unavailable: ${warm?.error || 'unknown error'} (switch the engine to Vosk)`);
+  }
+
+  async function switchToFallback(reason) {
+    const fb = ['vosk', 'whisper', 'none'].includes(config.serverFallback) ? config.serverFallback : 'whisper';
+    if (usingFallback || fb === 'none' || !running) {
+      if (fb === 'none') setStatus('error', reason || 'speech server disconnected');
+      return;
+    }
+    usingFallback = true;
+    activeEngine = fb;
+    setStatus('starting', `${reason || 'server unavailable'}, falling back to ${fb === 'vosk' ? 'Vosk' : 'Whisper'}...`);
+    try { serverClient?.remove(); } catch {}
+    serverClient = null;
+    await prepareLocalEngine(fb);
+    appRecognizers.forEach((r) => { try { r.remove(); } catch {} });
+    appRecognizers.clear();
+    if (recognizer && audioContext) {
+      try { recognizer.remove(); } catch {}
+      recognizer = makeRecognizer(audioContext.sampleRate, 'main');
+    }
+    setStatus('listening', `listening (local ${fb === 'vosk' ? 'Vosk' : 'Whisper'} fallback)`);
+  }
+
+  async function ensureEngine() {
+    usingFallback = false;
+    activeEngine = config.engine;
+    if (serverClient) { try { serverClient.remove(); } catch {} serverClient = null; }
+    if (config.engine !== 'server') {
+      await prepareLocalEngine(config.engine);
+      return;
+    }
+    const Client = window.VoiceServerClient;
+    if (!Client) throw new Error('Speech server client failed to load');
+    setStatus('loading', 'connecting to speech server...');
+    serverClient = new Client({
+      url: config.serverUrl,
+      token: config.serverToken,
+      hints: hintList(),
+      fallback: config.serverFallback || 'whisper',
+      maxRetries: config.serverFallback === 'none' ? 20 : 4
+    });
+    serverClient.on('result', (m) => handleText(m?.result?.text || '', true, m.streamId || 'main'));
+    serverClient.on('partialresult', (m) => handleText(m?.result?.partial || '', false, m.streamId || 'main'));
+    serverClient.on('status', ({ status, message }) => {
+      if (running || status === 'connecting' || status === 'reconnecting' || status === 'ready') {
+        setStatus(status, message);
+      }
+    });
+    serverClient.on('fallback', ({ reason }) => {
+      switchToFallback(reason || 'speech server disconnected').catch((error) => {
+        setStatus('error', error?.message || String(error));
+      });
+    });
+    try {
+      await serverClient.start();
+    } catch (error) {
+      const fb = config.serverFallback || 'whisper';
+      if (fb === 'none') throw new Error(error?.message || 'Could not reach the speech server');
+      try { serverClient.remove(); } catch {}
+      serverClient = null;
+      usingFallback = true;
+      activeEngine = fb;
+      setStatus('starting', `server unavailable, falling back to ${fb === 'vosk' ? 'Vosk' : 'Whisper'}...`);
+      await prepareLocalEngine(fb);
+    }
   }
 
   async function startAppCapture(systemMode = false) {
@@ -179,13 +277,7 @@
     starting = (async () => {
       try {
         haltedByEmergency = false;
-        if (config.engine === 'vosk') {
-          await ensureModel();
-        } else {
-          setStatus('loading', 'starting Whisper...');
-          const warm = await window.api.whisperWarmup();
-          if (!warm?.ok) throw new Error(`Whisper unavailable: ${warm?.error || 'unknown error'} (switch the engine to Vosk)`);
-        }
+        await ensureEngine();
         setStatus('starting', 'opening audio...');
         if (config.source === 'apps') {
           running = true;
@@ -249,6 +341,9 @@
     appCaptureActive = false;
     appRecognizers.forEach((r) => { try { r.remove(); } catch {} });
     appRecognizers.clear();
+    try { serverClient?.remove(); } catch {}
+    serverClient = null;
+    usingFallback = false;
     firedThisUtterance = new Map();
     setStatus('stopped', reason);
   }
@@ -257,9 +352,14 @@
     if (config.enabled) {
       const appsKey = (config.appKeys || []).slice().sort().join('|');
       const needsRestart = running && (config.source !== apply.lastSource
-        || config.deviceId !== apply.lastDevice || appsKey !== apply.lastApps || config.engine !== apply.lastEngine);
+        || config.deviceId !== apply.lastDevice || appsKey !== apply.lastApps
+        || config.engine !== apply.lastEngine || config.serverUrl !== apply.lastServerUrl
+        || config.serverToken !== apply.lastServerToken || config.serverFallback !== apply.lastServerFallback);
       if (needsRestart) stopListening('restarting');
-      apply.lastSource = config.source; apply.lastDevice = config.deviceId; apply.lastApps = appsKey; apply.lastEngine = config.engine;
+      apply.lastSource = config.source; apply.lastDevice = config.deviceId; apply.lastApps = appsKey;
+      apply.lastEngine = config.engine; apply.lastServerUrl = config.serverUrl;
+      apply.lastServerToken = config.serverToken; apply.lastServerFallback = config.serverFallback;
+      if (running && serverClient && !needsRestart) serverClient.setHints(hintList());
       return startListening();
     }
     stopListening();
@@ -283,6 +383,11 @@
     },
     onTranscript: (fn) => transcriptListeners.push(fn),
     onStatus: (fn) => statusListeners.push(fn),
-    onFire: (fn) => fireListeners.push(fn)
+    onFire: (fn) => fireListeners.push(fn),
+    testServer: (url, token) => {
+      const Client = window.VoiceServerClient;
+      if (!Client?.testConnection) return Promise.resolve({ ok: false, error: 'Speech server client failed to load' });
+      return Client.testConnection({ url, token });
+    }
   };
 })();

@@ -637,3 +637,7 @@ input[type=range] {
 .log-targets ul { margin: 4px 0 0; padding-left: 18px; list-style: none; }
 .log-targets li { padding: 1px 0; }
 .log-fail { color: #f87171; }
+
+.voice-server { margin-top: 8px; padding: 8px 0 2px; }
+.voice-server .integration-row label { width: 110px; }
+#voiceServerTestStatus { flex: 1; }

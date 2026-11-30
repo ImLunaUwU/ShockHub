@@ -1,0 +1,82 @@
+{
+  "meta": {
+    "version": "PTDL_v2",
+    "update_url": null
+  },
+  "exported_at": "2026-11-30T18:00:00+00:00",
+  "name": "ShockHub Speech Server",
+  "author": "contact@lunauwu.net",
+  "description": "Speech recognition server for ShockHub. The desktop app streams audio to this server and receives transcripts back. Works on Pterodactyl and Pelican (Pelican can import this egg as-is).",
+  "features": null,
+  "docker_images": {
+    "Node.js 22": "ghcr.io/parkervcp/yolks:nodejs_22",
+    "Node.js 20": "ghcr.io/parkervcp/yolks:nodejs_20"
+  },
+  "file_denylist": [],
+  "startup": "node server/index.js --bind 0.0.0.0 --port {{SERVER_PORT}} --token {{SHOCKHUB_TOKEN}} --engine {{SHOCKHUB_ENGINE}} --threads {{SHOCKHUB_THREADS}} --max-clients {{SHOCKHUB_MAX_CLIENTS}}",
+  "config": {
+    "files": "{}",
+    "startup": "{\n    \"done\": \"listening on\"\n}",
+    "logs": "{}",
+    "stop": "^C"
+  },
+  "scripts": {
+    "installation": {
+      "script": "#!/bin/bash\n# ShockHub speech server install (Pterodactyl / Pelican)\nset -e\ncd /mnt/server\napt-get update\napt-get install -y --no-install-recommends ca-certificates curl tar unzip xz-utils\n\nif [ -n \"${DOWNLOAD_URL}\" ]; then\n  echo \"Downloading ${DOWNLOAD_URL}\"\n  curl -fsSL -o /tmp/shockhub-speech.bin \"${DOWNLOAD_URL}\"\n  mkdir -p /tmp/shockhub-src\n  if tar -tzf /tmp/shockhub-speech.bin >/dev/null 2>&1; then\n    tar -xzf /tmp/shockhub-speech.bin -C /tmp/shockhub-src\n  else\n    unzip -q /tmp/shockhub-speech.bin -d /tmp/shockhub-src\n  fi\n  if [ -f /tmp/shockhub-src/server/index.js ]; then\n    cp -a /tmp/shockhub-src/. /mnt/server/\n  else\n    found=$(find /tmp/shockhub-src -maxdepth 3 -type f -name index.js -path '*/server/index.js' | head -n 1)\n    if [ -z \"$found\" ]; then\n      echo \"The download did not look like a ShockHub source or speech-server package.\"\n      exit 1\n    fi\n    cp -a \"$(dirname \"$(dirname \"$found\")\")/.\" /mnt/server/\n  fi\n  rm -rf /tmp/shockhub-speech.bin /tmp/shockhub-src\nfi\n\nif [ ! -f /mnt/server/server/index.js ]; then\n  echo \"server/index.js is missing. Upload the ShockHub speech server package into the server files, or set DOWNLOAD_URL to a zip or tar.gz of the repo / server pack, then reinstall.\"\n  exit 1\nfi\n\n# Install only the speech server dependencies, never the Electron app package.\necho \"Installing Node dependencies...\"\nmkdir -p /tmp/sh-deps\ncp /mnt/server/server/package.json /tmp/sh-deps/package.json\n(cd /tmp/sh-deps && npm install --omit=dev)\nrm -rf /mnt/server/node_modules\ncp -a /tmp/sh-deps/node_modules /mnt/server/node_modules\nrm -rf /tmp/sh-deps\n\nexport SHOCKHUB_ROOT=/mnt/server\nexport FETCH_MODEL_PLATFORMS=linux-x64\nif [ -f /mnt/server/scripts/fetch-model.js ]; then\n  echo \"Fetching speech models and whisper.cpp binaries...\"\n  node /mnt/server/scripts/fetch-model.js\nfi\n\nchmod +x /mnt/server/server/run.sh 2>/dev/null || true\necho \"Install finished.\"\n",
+      "container": "node:22-bookworm",
+      "entrypoint": "bash"
+    }
+  },
+  "variables": [
+    {
+      "name": "Download URL",
+      "description": "Optional zip or tar.gz of the ShockHub repo or the speech-server pack. Leave empty if you already uploaded the files.",
+      "env_variable": "DOWNLOAD_URL",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:1024",
+      "field_type": "text"
+    },
+    {
+      "name": "Auth token",
+      "description": "Shared secret the ShockHub app must send. Required, because the process binds on all interfaces.",
+      "env_variable": "SHOCKHUB_TOKEN",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|min:8|max:128",
+      "field_type": "text"
+    },
+    {
+      "name": "Engine",
+      "description": "Speech engine: whisper (default, more accurate) or vosk (lighter).",
+      "env_variable": "SHOCKHUB_ENGINE",
+      "default_value": "whisper",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|in:whisper,vosk",
+      "field_type": "text"
+    },
+    {
+      "name": "Threads",
+      "description": "CPU threads used by Whisper.",
+      "env_variable": "SHOCKHUB_THREADS",
+      "default_value": "4",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|numeric|min:1|max:16",
+      "field_type": "text"
+    },
+    {
+      "name": "Max clients",
+      "description": "Maximum number of ShockHub apps connected at once.",
+      "env_variable": "SHOCKHUB_MAX_CLIENTS",
+      "default_value": "8",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|numeric|min:1|max:64",
+      "field_type": "text"
+    }
+  ]
+}

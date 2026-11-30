@@ -6,7 +6,7 @@ const path = require('path');
 const https = require('https');
 const { execFileSync } = require('child_process');
 
-const ROOT = path.join(__dirname, '..');
+const ROOT = process.env.SHOCKHUB_ROOT || path.join(__dirname, '..');
 const WHISPER_TAG = 'b5454';
 const ASSETS = [
   {
@@ -139,6 +139,8 @@ async function fetchMsvcRuntime() {
     console.log(`[fetch-model] downloading ${a.url}`);
     await download(a.url, a.dest);
   }
-  for (const bin of WHISPER_BINS) await fetchWhisperBins(bin);
-  await fetchMsvcRuntime();
+  const only = (process.env.FETCH_MODEL_PLATFORMS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const bins = only.length ? WHISPER_BINS.filter((b) => only.includes(b.platform)) : WHISPER_BINS;
+  for (const bin of bins) await fetchWhisperBins(bin);
+  if (bins.some((b) => b.platform === 'win32-x64')) await fetchMsvcRuntime();
 })().catch((e) => { console.error('[fetch-model]', e.message || e); process.exit(1); });

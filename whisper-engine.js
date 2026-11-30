@@ -1,10 +1,18 @@
 // Whisper speech-to-text via a bundled whisper.cpp server process (CPU, offline).
 // Audio comes in as mono Float32 16 kHz chunks; text comes back per request.
-const { app } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
+
+function tryElectronApp() {
+  try {
+    const { app } = require('electron');
+    return app?.getPath ? app : null;
+  } catch {
+    return null;
+  }
+}
 
 const MODEL_FILE = 'ggml-base.en-q8_0.bin';
 const SAMPLE_RATE = 16000;
@@ -25,12 +33,18 @@ function firstExisting(candidates) {
 
 function resolvePaths() {
   const exeName = process.platform === 'win32' ? 'whisper-server.exe' : 'whisper-server';
-  const roots = [process.resourcesPath, __dirname].filter(Boolean);
+  const roots = [process.env.SHOCKHUB_ROOT, process.env.SHOCKHUB_WHISPER_DIR && path.join(process.env.SHOCKHUB_WHISPER_DIR, '..'), process.resourcesPath, __dirname].filter(Boolean);
   const exe = firstExisting(roots.map((r) => path.join(r, 'whisper', platformDir(), exeName)));
-  const model = firstExisting([
-    ...roots.map((r) => path.join(r, 'models', MODEL_FILE)),
-    path.join(app.getPath('userData'), 'models', MODEL_FILE)
-  ]);
+  const modelCandidates = [
+    process.env.SHOCKHUB_MODEL,
+    process.env.SHOCKHUB_MODEL_DIR && path.join(process.env.SHOCKHUB_MODEL_DIR, MODEL_FILE),
+    ...roots.map((r) => path.join(r, 'models', MODEL_FILE))
+  ].filter(Boolean);
+  const app = tryElectronApp();
+  if (app) {
+    try { modelCandidates.push(path.join(app.getPath('userData'), 'models', MODEL_FILE)); } catch {}
+  }
+  const model = firstExisting(modelCandidates);
   return { exe, model };
 }
 
@@ -59,6 +73,10 @@ async function waitReady(p, timeoutMs = 30000) {
 }
 
 function threadCount() {
+  if (process.env.SHOCKHUB_THREADS) {
+    const n = Number(process.env.SHOCKHUB_THREADS);
+    if (Number.isFinite(n) && n >= 1) return Math.min(16, Math.floor(n));
+  }
   const cores = require('os').cpus()?.length || 4;
   return Math.max(2, Math.min(8, cores - 2));
 }
