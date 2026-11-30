@@ -49,7 +49,7 @@ Options:
   --port, -p          Listen port (default ${DEFAULT_PORT}, or SHOCKHUB_PORT)
   --bind, -b          Bind address (default 127.0.0.1, or SHOCKHUB_BIND)
   --token, -t         Auth token. Repeat or comma-separate for several (SHOCKHUB_TOKEN)
-  --engine, -e        whisper (default) or vosk (SHOCKHUB_ENGINE)
+  --engine, -e        default if a client does not send one: whisper or vosk (SHOCKHUB_ENGINE)
   --threads           Whisper CPU threads (SHOCKHUB_THREADS)
   --max-clients       Max simultaneous WebSocket clients (default 8)
   --model             Optional path to a Whisper or Vosk model

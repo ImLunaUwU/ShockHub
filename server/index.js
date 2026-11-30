@@ -28,14 +28,29 @@ function start(cfg = parseArgs()) {
   if (cfg.threads > 0) process.env.SHOCKHUB_THREADS = String(cfg.threads);
   process.env.SHOCKHUB_ROOT = cfg.root;
 
-  const WhisperEngine = cfg.engine === 'whisper' ? loadWhisperEngine() : null;
-  const WhisperRecognizer = cfg.engine === 'whisper' ? loadRecognizer() : null;
+  let WhisperEngine = null;
+  let WhisperRecognizer = null;
   let vosk = null;
-  let voskModel = null;
-  if (cfg.engine === 'vosk') {
-    vosk = require('./vosk-engine');
-    if (!vosk.available()) throw new Error('Vosk is not installed. Run npm install vosk in this folder, or start the server with --engine whisper.');
-    voskModel = vosk.load(cfg.root, cfg.model || undefined);
+  const voskModels = new Map();
+
+  function whisperReady() {
+    if (!WhisperEngine) WhisperEngine = loadWhisperEngine();
+    if (!WhisperRecognizer) WhisperRecognizer = loadRecognizer();
+    return { WhisperEngine, WhisperRecognizer };
+  }
+
+  function voskReady(modelPath) {
+    if (!vosk) vosk = require('./vosk-engine');
+    if (!vosk.available()) throw new Error('Vosk is not installed on this server. Run npm install vosk, or use Whisper.');
+    const key = modelPath || cfg.model || '';
+    if (!voskModels.has(key)) voskModels.set(key, vosk.load(cfg.root, key || undefined));
+    return { vosk, model: voskModels.get(key) };
+  }
+
+  function enginesAvailable() {
+    let voskOk = false;
+    try { voskOk = require('./vosk-engine').available(); } catch {}
+    return { whisper: true, vosk: voskOk };
   }
 
   const clients = new Set();
@@ -48,6 +63,7 @@ function start(cfg = parseArgs()) {
         service: 'shockhub-speech',
         version: VERSION,
         engine: cfg.engine,
+        engines: enginesAvailable(),
         clients: clients.size,
         maxClients: cfg.maxClients,
         auth: Boolean(cfg.tokens.length)
@@ -91,6 +107,8 @@ function start(cfg = parseArgs()) {
   wss.on('connection', (ws, req) => {
     const session = {
       hints: [],
+      engine: cfg.engine || 'whisper',
+      model: '',
       helloed: false,
       streams: new Map(),
       authed: !cfg.tokens.length || tokenAllowed(tokenFromRequest(req, ''), cfg.tokens)
@@ -127,13 +145,19 @@ function start(cfg = parseArgs()) {
           return;
         }
         session.helloed = true;
-        session.hints = Array.isArray(msg.hints) ? msg.hints.map(String) : [];
+        try { applyClientConfig(session, msg); } catch (error) {
+          safeSend(ws, { type: 'error', fatal: true, message: error.message || String(error) });
+          try { ws.close(4002, error.message || 'config failed'); } catch {}
+          return;
+        }
         ws.send(JSON.stringify({
           type: 'ready',
-          engine: cfg.engine,
+          engine: session.engine,
+          model: session.model || '',
           serverVersion: VERSION,
           version: protocol.VERSION,
-          sampleRate: 16000
+          sampleRate: 16000,
+          engines: enginesAvailable()
         }));
         return;
       }
@@ -141,8 +165,12 @@ function start(cfg = parseArgs()) {
         ws.send(JSON.stringify({ type: 'pong', t: msg.t }));
         return;
       }
-      if (msg?.type === 'hints') {
-        session.hints = Array.isArray(msg.hints) ? msg.hints.map(String) : [];
+      if (msg?.type === 'hints' || msg?.type === 'config') {
+        try { applyClientConfig(session, msg); } catch (error) {
+          safeSend(ws, { type: 'error', message: error.message || String(error) });
+          return;
+        }
+        if (msg.type === 'config') safeSend(ws, { type: 'config-ok', engine: session.engine, model: session.model || '' });
       }
     });
 
@@ -153,6 +181,21 @@ function start(cfg = parseArgs()) {
       session.streams.clear();
     });
     ws.on('error', () => {});
+
+    function applyClientConfig(sess, msg) {
+      const nextEngine = msg.engine === 'vosk' ? 'vosk' : (msg.engine === 'whisper' ? 'whisper' : sess.engine);
+      const nextModel = typeof msg.model === 'string' ? msg.model : sess.model;
+      if (Array.isArray(msg.hints)) sess.hints = msg.hints.map(String);
+      const changed = nextEngine !== sess.engine || nextModel !== sess.model;
+      sess.engine = nextEngine;
+      sess.model = nextModel;
+      if (changed) {
+        sess.streams.forEach((rec) => { try { rec.remove(); } catch {} });
+        sess.streams.clear();
+      }
+      if (sess.engine === 'vosk') voskReady(sess.model);
+      else whisperReady();
+    }
 
     function phrasePrompt() {
       const phrases = (session.hints || []).map((p) => String(p || '').trim()).filter(Boolean);
@@ -170,15 +213,17 @@ function start(cfg = parseArgs()) {
     }
 
     function makeStream(sess, socket, streamId, promptFn) {
-      if (cfg.engine === 'vosk') {
-        const rec = new vosk.VoskStream(voskModel, 16000);
+      if (sess.engine === 'vosk') {
+        const loaded = voskReady(sess.model);
+        const rec = new loaded.vosk.VoskStream(loaded.model, 16000);
         rec.on('result', (m) => safeSend(socket, { type: 'final', text: m?.result?.text || '', streamId }));
         rec.on('partialresult', (m) => safeSend(socket, { type: 'partial', text: m?.result?.partial || '', streamId }));
         return rec;
       }
-      const rec = new WhisperRecognizer(16000, {
+      const loaded = whisperReady();
+      const rec = new loaded.WhisperRecognizer(16000, {
         transcribe: async (audio, optional) => {
-          const res = await WhisperEngine.transcribe(audio, {
+          const res = await loaded.WhisperEngine.transcribe(audio, {
             optional,
             prompt: (rec._prompt || promptFn)()
           });
@@ -216,7 +261,9 @@ function start(cfg = parseArgs()) {
     server.listen(cfg.port, cfg.bind, () => {
       const addr = server.address();
       const where = typeof addr === 'object' ? `${addr.address}:${addr.port}` : String(addr);
-      console.log(`ShockHub speech server ${VERSION} listening on ${where} (${cfg.engine}, auth ${cfg.tokens.length ? 'on' : 'off'})`);
+      const avail = enginesAvailable();
+      const have = [avail.whisper && 'whisper', avail.vosk && 'vosk'].filter(Boolean).join(' + ');
+      console.log(`ShockHub speech server ${VERSION} listening on ${where} (${have || 'no engines'}, auth ${cfg.tokens.length ? 'on' : 'off'})`);
       resolve({ server, wss, stop, cfg, clients, address: where });
     });
   });

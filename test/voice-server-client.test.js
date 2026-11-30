@@ -10,7 +10,8 @@ test('connectUrl adds the default path and token query', () => {
 });
 
 test('connectUrl rejects a bad URL', () => {
-  assert.throws(() => VoiceServerClient.connectUrl('nope', ''), /valid URL|ws:\/\/ or wss:\/\//);
+  assert.throws(() => VoiceServerClient.connectUrl('', ''), /address/);
+  assert.throws(() => VoiceServerClient.connectUrl('ftp://nope', ''), /host:port|ws:\/\/ \/ wss:\/\//);
 });
 
 test('client starts disconnected and remove() is safe twice', () => {
@@ -18,4 +19,13 @@ test('client starts disconnected and remove() is safe twice', () => {
   assert.equal(c.ready, false);
   c.remove();
   c.remove();
+});
+
+test('connectUrl accepts a bare host:port', () => {
+  const url = VoiceServerClient.connectUrl('192.168.1.10:47900', '');
+  const parsed = new URL(url);
+  assert.equal(parsed.protocol, 'ws:');
+  assert.equal(parsed.hostname, '192.168.1.10');
+  assert.equal(parsed.port, '47900');
+  assert.equal(parsed.pathname, '/v1/stream');
 });

@@ -19,7 +19,9 @@
       this.url = opts.url || '';
       this.token = opts.token || '';
       this.hints = opts.hints || [];
-      this.fallback = ['whisper', 'vosk', 'none'].includes(opts.fallback) ? opts.fallback : 'whisper';
+      this.engine = opts.engine === 'vosk' ? 'vosk' : 'whisper';
+      this.model = typeof opts.model === 'string' ? opts.model : '';
+      this.fallback = (opts.fallback === false || opts.fallback === 'none') ? 'none' : 'local';
       this.maxBackoffMs = opts.maxBackoffMs ?? 8000;
       this.maxRetries = opts.maxRetries ?? 4;
       this.listeners = { result: [], partialresult: [], status: [], error: [], ready: [] };
@@ -41,9 +43,23 @@
     on(event, fn) { (this.listeners[event] ||= []).push(fn); }
     emit(event, payload) { (this.listeners[event] || []).forEach((fn) => { try { fn(payload); } catch {} }); }
 
-    setHints(hints) {
-      this.hints = Array.isArray(hints) ? hints : [];
-      if (this.ready) this.sendJson({ type: 'hints', hints: this.hints });
+    voiceConfig() {
+      return {
+        engine: this.engine,
+        model: this.model,
+        hints: this.hints,
+        sampleRate: RATE,
+        format: 'pcm_s16le'
+      };
+    }
+
+    setHints(hints) { this.setConfig({ hints }); }
+
+    setConfig(cfg = {}) {
+      if (cfg.engine === 'vosk' || cfg.engine === 'whisper') this.engine = cfg.engine;
+      if (typeof cfg.model === 'string') this.model = cfg.model;
+      if (Array.isArray(cfg.hints)) this.hints = cfg.hints;
+      if (this.ready) this.sendJson({ type: 'config', ...this.voiceConfig() });
     }
 
     setWords() {}
@@ -77,10 +93,8 @@
           this.sendJson({
             type: 'hello',
             version: protocol.VERSION,
-            sampleRate: RATE,
-            format: 'pcm_s16le',
-            hints: this.hints,
-            token: this.token || undefined
+            token: this.token || undefined,
+            ...this.voiceConfig()
           });
         });
         ws.addEventListener('message', (ev) => {
@@ -252,9 +266,9 @@
     return ev?.reason || 'speech server disconnected';
   }
 
-  async function testConnection({ url, token, timeoutMs = 6000 } = {}) {
+  async function testConnection({ url, token, engine, model, hints, timeoutMs = 6000 } = {}) {
     const started = Date.now();
-    const client = new VoiceServerClient({ url, token, maxRetries: 0 });
+    const client = new VoiceServerClient({ url, token, engine, model, hints, maxRetries: 0 });
     try {
       const info = await Promise.race([
         client.start(),

@@ -50,12 +50,12 @@
     },
     {
       "name": "Engine",
-      "description": "Speech engine: whisper (default, more accurate) or vosk (lighter).",
+      "description": "Default engine if a client does not send one. ShockHub sends its own engine (whisper or vosk) on connect.",
       "env_variable": "SHOCKHUB_ENGINE",
       "default_value": "whisper",
       "user_viewable": true,
       "user_editable": true,
-      "rules": "required|string|in:whisper,vosk",
+      "rules": "nullable|string|in:whisper,vosk",
       "field_type": "text"
     },
     {

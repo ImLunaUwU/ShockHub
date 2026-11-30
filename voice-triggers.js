@@ -5,10 +5,11 @@
     source: 'loopback', // 'loopback' (whole system audio), 'apps' (chosen processes) or 'device'
     deviceId: '',
     appKeys: [],
-    engine: 'whisper', // 'whisper' (default), 'vosk' (lighter), or 'server' (remote)
-    serverUrl: 'ws://127.0.0.1:47832',
+    engine: 'whisper', // 'whisper' (default) or 'vosk' (lighter)
+    useServer: false,
+    serverAddress: '127.0.0.1:47832',
     serverToken: '',
-    serverFallback: 'whisper', // 'whisper', 'vosk', or 'none'
+    serverFallback: true, // fall back to the selected local engine if the server is down
     strictness: 'balanced', // global fuzzy-match tolerance; phrases may override
     triggers: []
   };
@@ -184,14 +185,15 @@
   }
 
   async function switchToFallback(reason) {
-    const fb = ['vosk', 'whisper', 'none'].includes(config.serverFallback) ? config.serverFallback : 'whisper';
-    if (usingFallback || fb === 'none' || !running) {
-      if (fb === 'none') setStatus('error', reason || 'speech server disconnected');
+    const allowFallback = config.serverFallback !== false;
+    const fb = config.engine === 'vosk' ? 'vosk' : 'whisper';
+    if (usingFallback || !allowFallback || !running) {
+      if (!allowFallback) setStatus('error', reason || 'speech server disconnected');
       return;
     }
     usingFallback = true;
     activeEngine = fb;
-    setStatus('starting', `${reason || 'server unavailable'}, falling back to ${fb === 'vosk' ? 'Vosk' : 'Whisper'}...`);
+    setStatus('starting', `${reason || 'server unavailable'}, falling back to local ${fb === 'vosk' ? 'Vosk' : 'Whisper'}...`);
     try { serverClient?.remove(); } catch {}
     serverClient = null;
     await prepareLocalEngine(fb);
@@ -208,19 +210,21 @@
     usingFallback = false;
     activeEngine = config.engine;
     if (serverClient) { try { serverClient.remove(); } catch {} serverClient = null; }
-    if (config.engine !== 'server') {
+    if (!config.useServer) {
       await prepareLocalEngine(config.engine);
       return;
     }
     const Client = window.VoiceServerClient;
     if (!Client) throw new Error('Speech server client failed to load');
     setStatus('loading', 'connecting to speech server...');
+    const allowFallback = config.serverFallback !== false;
     serverClient = new Client({
-      url: config.serverUrl,
+      url: config.serverAddress || config.serverUrl,
       token: config.serverToken,
+      engine: config.engine === 'vosk' ? 'vosk' : 'whisper',
       hints: hintList(),
-      fallback: config.serverFallback || 'whisper',
-      maxRetries: config.serverFallback === 'none' ? 20 : 4
+      fallback: allowFallback,
+      maxRetries: allowFallback ? 4 : 20
     });
     serverClient.on('result', (m) => handleText(m?.result?.text || '', true, m.streamId || 'main'));
     serverClient.on('partialresult', (m) => handleText(m?.result?.partial || '', false, m.streamId || 'main'));
@@ -236,14 +240,16 @@
     });
     try {
       await serverClient.start();
+      activeEngine = 'server';
     } catch (error) {
-      const fb = config.serverFallback || 'whisper';
-      if (fb === 'none') throw new Error(error?.message || 'Could not reach the speech server');
+      const allowFallback = config.serverFallback !== false;
+      const fb = config.engine === 'vosk' ? 'vosk' : 'whisper';
+      if (!allowFallback) throw new Error(error?.message || 'Could not reach the speech server');
       try { serverClient.remove(); } catch {}
       serverClient = null;
       usingFallback = true;
       activeEngine = fb;
-      setStatus('starting', `server unavailable, falling back to ${fb === 'vosk' ? 'Vosk' : 'Whisper'}...`);
+      setStatus('starting', `server unavailable, falling back to local ${fb === 'vosk' ? 'Vosk' : 'Whisper'}...`);
       await prepareLocalEngine(fb);
     }
   }
@@ -353,13 +359,22 @@
       const appsKey = (config.appKeys || []).slice().sort().join('|');
       const needsRestart = running && (config.source !== apply.lastSource
         || config.deviceId !== apply.lastDevice || appsKey !== apply.lastApps
-        || config.engine !== apply.lastEngine || config.serverUrl !== apply.lastServerUrl
-        || config.serverToken !== apply.lastServerToken || config.serverFallback !== apply.lastServerFallback);
+        || config.useServer !== apply.lastUseServer
+        || (config.serverAddress || config.serverUrl) !== apply.lastServerAddress
+        || config.serverToken !== apply.lastServerToken);
       if (needsRestart) stopListening('restarting');
       apply.lastSource = config.source; apply.lastDevice = config.deviceId; apply.lastApps = appsKey;
-      apply.lastEngine = config.engine; apply.lastServerUrl = config.serverUrl;
-      apply.lastServerToken = config.serverToken; apply.lastServerFallback = config.serverFallback;
-      if (running && serverClient && !needsRestart) serverClient.setHints(hintList());
+      apply.lastUseServer = config.useServer;
+      apply.lastServerAddress = config.serverAddress || config.serverUrl;
+      apply.lastServerToken = config.serverToken;
+      const engineChanged = config.engine !== apply.lastEngine;
+      apply.lastEngine = config.engine;
+      apply.lastServerFallback = config.serverFallback;
+      if (running && serverClient && config.useServer && !usingFallback) {
+        serverClient.setConfig({ engine: config.engine === 'vosk' ? 'vosk' : 'whisper', hints: hintList() });
+      } else if (running && !config.useServer && engineChanged && !needsRestart) {
+        stopListening('restarting');
+      }
       return startListening();
     }
     stopListening();
@@ -384,10 +399,10 @@
     onTranscript: (fn) => transcriptListeners.push(fn),
     onStatus: (fn) => statusListeners.push(fn),
     onFire: (fn) => fireListeners.push(fn),
-    testServer: (url, token) => {
+    testServer: (url, token, engine) => {
       const Client = window.VoiceServerClient;
       if (!Client?.testConnection) return Promise.resolve({ ok: false, error: 'Speech server client failed to load' });
-      return Client.testConnection({ url, token });
+      return Client.testConnection({ url, token, engine, hints: hintList() });
     }
   };
 })();

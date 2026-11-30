@@ -58,14 +58,32 @@ const DEFAULT_VOICE_CONFIG = {
   deviceId: '',
   appKeys: [],
   engine: 'whisper',
-  serverUrl: 'ws://127.0.0.1:47832',
+  useServer: false,
+  serverAddress: '127.0.0.1:47832',
   serverToken: '',
-  serverFallback: 'whisper',
+  serverFallback: true,
   strictness: 'balanced',
   triggers: [
     { ...DEFAULT_VOICE_TRIGGER, id: 'default-good-girl', phrase: 'good girl', action: 'Vibrate', intensity: 20, duration: 1000 }
   ]
 };
+
+function normalizeVoiceServerConfig(cfg) {
+  const next = { ...cfg };
+  if (next.engine === 'server') {
+    next.useServer = true;
+    next.engine = 'whisper';
+  }
+  next.engine = next.engine === 'vosk' ? 'vosk' : 'whisper';
+  next.useServer = Boolean(next.useServer);
+  if (!next.serverAddress && next.serverUrl) next.serverAddress = next.serverUrl;
+  next.serverAddress = next.serverAddress || '127.0.0.1:47832';
+  if (next.serverFallback === 'none') next.serverFallback = false;
+  else if (typeof next.serverFallback === 'string') next.serverFallback = true;
+  else if (next.serverFallback == null) next.serverFallback = true;
+  else next.serverFallback = Boolean(next.serverFallback);
+  return next;
+}
 
 const DEFAULT_PISHOCK_CONFIG = {
   username: '',
@@ -1062,10 +1080,10 @@ async function loadAppConfig() {
     ...DEFAULT_LEAGUE_CONFIG,
     ...(appConfig.leagueOfLegends || {})
   };
-  appConfig.voiceTriggers = {
+  appConfig.voiceTriggers = normalizeVoiceServerConfig({
     ...DEFAULT_VOICE_CONFIG,
     ...(appConfig.voiceTriggers || {})
-  };
+  });
   appConfig.voiceTriggers.triggers = (Array.isArray(appConfig.voiceTriggers.triggers)
     ? appConfig.voiceTriggers.triggers
     : DEFAULT_VOICE_CONFIG.triggers
@@ -1472,8 +1490,9 @@ const voiceStartBtn = document.getElementById('voiceStart');
 const voiceEngine = document.getElementById('voiceEngine');
 const voiceStrictness = document.getElementById('voiceStrictness');
 const voiceEngineHint = document.getElementById('voiceEngineHint');
+const voiceUseServer = document.getElementById('voiceUseServer');
 const voiceServerRow = document.getElementById('voiceServerRow');
-const voiceServerUrl = document.getElementById('voiceServerUrl');
+const voiceServerAddress = document.getElementById('voiceServerAddress');
 const voiceServerToken = document.getElementById('voiceServerToken');
 const voiceServerFallback = document.getElementById('voiceServerFallback');
 const voiceServerTest = document.getElementById('voiceServerTest');
@@ -1502,20 +1521,20 @@ function syncVoiceControls() {
   if (voiceDeviceRow) voiceDeviceRow.style.display = src === 'device' ? '' : 'none';
   if (voiceAppsRow) voiceAppsRow.style.display = src === 'apps' ? '' : 'none';
   if (voiceStartBtn) voiceStartBtn.textContent = cfg.enabled ? 'Stop Listening' : 'Start Listening';
-  if (voiceEngine) {
-    voiceEngine.value = ['vosk', 'server'].includes(cfg.engine) ? cfg.engine : 'whisper';
-  }
+  if (voiceEngine) voiceEngine.value = cfg.engine === 'vosk' ? 'vosk' : 'whisper';
   if (voiceStrictness) voiceStrictness.value = ['exact', 'strict', 'balanced', 'loose'].includes(cfg.strictness) ? cfg.strictness : 'balanced';
-  if (voiceServerRow) voiceServerRow.style.display = cfg.engine === 'server' ? '' : 'none';
-  if (voiceServerUrl) voiceServerUrl.value = cfg.serverUrl || 'ws://127.0.0.1:47832';
+  if (voiceUseServer) voiceUseServer.checked = Boolean(cfg.useServer);
+  if (voiceServerRow) voiceServerRow.style.display = cfg.useServer ? '' : 'none';
+  if (voiceServerAddress) voiceServerAddress.value = cfg.serverAddress || '127.0.0.1:47832';
   if (voiceServerToken && document.activeElement !== voiceServerToken) voiceServerToken.value = cfg.serverToken || '';
-  if (voiceServerFallback) voiceServerFallback.value = ['whisper', 'vosk', 'none'].includes(cfg.serverFallback) ? cfg.serverFallback : 'whisper';
+  if (voiceServerFallback) voiceServerFallback.checked = cfg.serverFallback !== false;
   if (voiceEngineHint) {
-    voiceEngineHint.textContent = cfg.engine === 'vosk'
+    const engineHint = cfg.engine === 'vosk'
       ? 'Vosk uses little CPU but struggles when several people talk at once.'
-      : cfg.engine === 'server'
-        ? 'Audio stays on this PC. Recognition runs on the server below. Use ws:// for a local or LAN server, or wss:// if it is behind HTTPS.'
-        : 'Whisper (base.en) runs on your CPU; it uses more CPU while people are talking. Switch to Vosk if your PC struggles.';
+      : 'Whisper (base.en) runs on your CPU; it uses more CPU while people are talking. Switch to Vosk if your PC struggles.';
+    voiceEngineHint.textContent = cfg.useServer
+      ? 'Audio stays on this PC. Recognition uses the engine above, but runs on the server. Enter a host:port, or ws:// / wss:// for a hosted box.'
+      : engineHint;
   }
 }
 
@@ -1726,10 +1745,11 @@ async function saveVoice(silent = false) {
   cfg.source = currentVoiceSource();
   cfg.deviceId = voiceDevice?.value || '';
   cfg.appKeys = Array.isArray(cfg.appKeys) ? cfg.appKeys : [];
-  cfg.engine = ['vosk', 'server'].includes(voiceEngine?.value) ? voiceEngine.value : 'whisper';
-  cfg.serverUrl = (voiceServerUrl?.value || '').trim() || 'ws://127.0.0.1:47832';
+  cfg.engine = voiceEngine?.value === 'vosk' ? 'vosk' : 'whisper';
+  cfg.useServer = Boolean(voiceUseServer?.checked);
+  cfg.serverAddress = (voiceServerAddress?.value || '').trim() || '127.0.0.1:47832';
   cfg.serverToken = voiceServerToken?.value || '';
-  cfg.serverFallback = ['whisper', 'vosk', 'none'].includes(voiceServerFallback?.value) ? voiceServerFallback.value : 'whisper';
+  cfg.serverFallback = voiceServerFallback ? Boolean(voiceServerFallback.checked) : true;
   cfg.strictness = voiceStrictness?.value || 'balanced';
   await window.api.setConfig(appConfig);
   syncVoiceControls();
@@ -1796,12 +1816,17 @@ function initVoiceUi() {
     voiceDevice.onchange = () => saveVoice(true);
     voiceEngine.onchange = () => saveVoice(true);
     voiceStrictness.onchange = () => saveVoice(true);
-    voiceServerUrl?.addEventListener('change', () => saveVoice(true));
+    voiceUseServer?.addEventListener('change', () => saveVoice(true));
+    voiceServerAddress?.addEventListener('change', () => saveVoice(true));
     voiceServerToken?.addEventListener('change', () => saveVoice(true));
     voiceServerFallback?.addEventListener('change', () => saveVoice(true));
     voiceServerTest?.addEventListener('click', async () => {
       if (voiceServerTestStatus) voiceServerTestStatus.textContent = 'testing...';
-      const res = await window.voiceTriggers.testServer(voiceServerUrl?.value || '', voiceServerToken?.value || '');
+      const res = await window.voiceTriggers.testServer(
+        voiceServerAddress?.value || '',
+        voiceServerToken?.value || '',
+        voiceEngine?.value === 'vosk' ? 'vosk' : 'whisper'
+      );
       if (voiceServerTestStatus) {
         voiceServerTestStatus.textContent = res?.ok
           ? `connected (${res.latencyMs} ms${res.engine ? ', ' + res.engine : ''})`

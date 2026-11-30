@@ -124,6 +124,7 @@ test('health endpoint reports the engine', async () => {
   const body = JSON.parse(res.body);
   assert.equal(body.ok, true);
   assert.equal(body.engine, 'whisper');
+  assert.equal(body.engines.whisper, true);
   assert.equal(body.service, 'shockhub-speech');
 });
 
@@ -160,6 +161,7 @@ test('streams synthesized speech and fires the good girl trigger', { timeout: 18
   const client = new VoiceServerClient({
     url: `ws://127.0.0.1:${port}`,
     token: TOKEN,
+    engine: 'whisper',
     hints: ['good girl'],
     maxRetries: 0
   });

@@ -23,7 +23,7 @@ npm run fetch-model
 npm run server -- --bind 127.0.0.1 --port 47832
 ```
 
-Then in ShockHub, open Voice Triggers, set Engine to **Server**, URL `ws://127.0.0.1:47832`, and hit Test connection.
+Then in ShockHub, open Voice Triggers, tick **Offload voice processing to server**, set the address to `127.0.0.1:47832`, and hit Test connection. The app sends its current engine (Whisper or Vosk) and trigger phrases to the server.
 
 ## Docker
 
@@ -34,7 +34,7 @@ export SHOCKHUB_TOKEN=pick-a-long-random-token
 docker compose -f server/docker-compose.yml up -d
 ```
 
-The compose file publishes port 47832 and stores models in a volume. Connect from ShockHub with `ws://YOUR_HOST:47832` and the same token. If you put the container behind HTTPS (Caddy, nginx, Cloudflare, etc.), use `wss://your.domain/v1/stream` instead.
+The compose file publishes port 47832 and stores models in a volume. In ShockHub, use address `YOUR_HOST:47832` and the same token. If you put the container behind HTTPS (Caddy, nginx, Cloudflare, etc.), use `wss://your.domain`.
 
 ## Options
 
@@ -43,7 +43,7 @@ The compose file publishes port 47832 and stores models in a volume. Connect fro
 | `--port`, `-p` | `SHOCKHUB_PORT` | `47832` | Listen port |
 | `--bind`, `-b` | `SHOCKHUB_BIND` | `127.0.0.1` | Bind address |
 | `--token`, `-t` | `SHOCKHUB_TOKEN` | empty | Auth token (comma-separated for more than one) |
-| `--engine`, `-e` | `SHOCKHUB_ENGINE` | `whisper` | `whisper` or `vosk` |
+| `--engine`, `-e` | `SHOCKHUB_ENGINE` | `whisper` | Default only if a client does not send one (`whisper` or `vosk`). The ShockHub app sends its own engine on connect. |
 | `--threads` | `SHOCKHUB_THREADS` | auto | Whisper CPU threads |
 | `--max-clients` | `SHOCKHUB_MAX_CLIENTS` | `8` | Max connected ShockHub apps |
 | `--model` | `SHOCKHUB_MODEL` | bundled | Optional path to a model file or Vosk folder |
@@ -86,8 +86,8 @@ Import `server/pterodactyl-egg.json` as an egg (Pelican can import a Pterodactyl
 - set **Download URL** to a zip/tar of this repo or the speech-server pack, and run the install script, or
 - upload the speech-server pack into the server files and run the install script.
 
-Startup binds `0.0.0.0` on the allocation port. After it prints `listening on`, point ShockHub at `ws://your-node-ip:PORT` (or `wss://` if your node has a proxy with TLS).
+Startup binds `0.0.0.0` on the allocation port. After it prints `listening on`, point ShockHub at `your-node-ip:PORT` (or `wss://...` if your node has a proxy with TLS).
 
 ## Protocol (for testers)
 
-The app streams 16 kHz mono PCM (s16le) over a WebSocket. The server replies with JSON `{ "type": "partial"|"final", "text": "..." }`. Phrase matching and trigger firing always happen in ShockHub, not here. Enabled trigger phrases are sent as a hint so Whisper is more likely to hear them.
+The app streams 16 kHz mono PCM (s16le) over a WebSocket and, on connect (and whenever you change them), sends the selected engine, optional model, and trigger phrase hints. The server applies those per client. It replies with JSON `{ "type": "partial"|"final", "text": "..." }`. Phrase matching and trigger firing always happen in ShockHub, not here.

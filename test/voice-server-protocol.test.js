@@ -2,10 +2,18 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const protocol = require('../voice-server-protocol');
 
-test('normalizes ws URLs and default path', () => {
+test('normalizes host:port, ws URLs and default path', () => {
   const a = protocol.normalizeServerUrl('ws://127.0.0.1:47832');
   assert.equal(a.ok, true);
   assert.equal(a.parsed.pathname, protocol.STREAM_PATH);
+  const hostPort = protocol.normalizeServerUrl('192.168.1.10:47900');
+  assert.equal(hostPort.ok, true);
+  assert.equal(hostPort.parsed.hostname, '192.168.1.10');
+  assert.equal(hostPort.parsed.port, '47900');
+  assert.equal(hostPort.parsed.protocol, 'ws:');
+  const bare = protocol.normalizeServerUrl('127.0.0.1');
+  assert.equal(bare.ok, true);
+  assert.equal(bare.parsed.port, '47832');
   const b = protocol.normalizeServerUrl('http://10.0.0.5:9000');
   assert.equal(b.ok, true);
   assert.equal(b.parsed.protocol, 'ws:');
@@ -18,7 +26,6 @@ test('normalizes ws URLs and default path', () => {
 test('rejects empty or non-websocket URLs', () => {
   assert.equal(protocol.normalizeServerUrl('').ok, false);
   assert.equal(protocol.normalizeServerUrl('ftp://nope').ok, false);
-  assert.equal(protocol.normalizeServerUrl('not a url').ok, false);
 });
 
 test('encodes and decodes audio frames with a stream id', () => {

@@ -16,16 +16,18 @@
 
   function normalizeServerUrl(raw) {
     let value = String(raw || '').trim();
-    if (!value) return { ok: false, error: 'Enter a server URL' };
+    if (!value) return { ok: false, error: 'Enter a server address' };
     if (/^https:\/\//i.test(value)) value = 'wss://' + value.slice(8);
     else if (/^http:\/\//i.test(value)) value = 'ws://' + value.slice(7);
+    else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) value = 'ws://' + value;
     let url;
     try { url = new URL(value); } catch {
-      return { ok: false, error: 'That does not look like a valid URL' };
+      return { ok: false, error: 'That does not look like a valid address (try host:port, or ws:// / wss://)' };
     }
     if (url.protocol !== 'ws:' && url.protocol !== 'wss:') {
-      return { ok: false, error: 'URL must start with ws:// or wss://' };
+      return { ok: false, error: 'Use a host:port, or ws:// / wss:// for a hosted server' };
     }
+    if (!url.port && url.protocol === 'ws:') url.port = String(DEFAULT_PORT);
     if (!url.pathname || url.pathname === '/') url.pathname = STREAM_PATH;
     return { ok: true, url: url.toString(), parsed: url };
   }
