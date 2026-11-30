@@ -27,16 +27,27 @@ If you are working from a git checkout that does not have `models/` and `whisper
 
 Then in ShockHub, open Voice Triggers, tick **Offload voice processing to server**, set the address to `127.0.0.1:47832`, and hit Test connection. The app sends its current engine (Whisper or Vosk) and trigger phrases to the server.
 
-## Docker
+## Docker / Portainer
 
-From the repo root (or any checkout that contains `server/`, `models/`, and `whisper/linux-x64`):
+The published image is `ghcr.io/imlunauwu/shockhub-speech:0.2.1`. It bakes in both models, the Linux whisper.cpp binaries, and Vosk, so the container is ready on first start.
+
+In Portainer, add a new stack and paste `server/docker-compose.yml`. Set `SHOCKHUB_TOKEN` to a long random secret. The stack publishes port 47832.
+
+From a shell:
 
 ```bash
 export SHOCKHUB_TOKEN=pick-a-long-random-token
-docker compose -f server/docker-compose.yml up -d --build
+docker compose -f server/docker-compose.yml up -d
 ```
 
-The image bakes in both models and the Linux whisper.cpp binaries, and installs Vosk, so the container is ready on first start. The compose file publishes port 47832. In ShockHub, use address `YOUR_HOST:47832` and the same token. If you put the container behind HTTPS (Caddy, nginx, Cloudflare, etc.), use `wss://your.domain`.
+To build the image yourself from a checkout that contains `server/`, `models/`, and `whisper/linux-x64`:
+
+```bash
+export SHOCKHUB_TOKEN=pick-a-long-random-token
+docker compose -f server/docker-compose.build.yml up -d --build
+```
+
+In ShockHub, use address `YOUR_HOST:47832` and the same token. If you put the container behind HTTPS (Caddy, nginx, Cloudflare, etc.), use `wss://your.domain`.
 
 ## Options
 

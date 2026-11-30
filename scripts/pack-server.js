@@ -27,6 +27,7 @@ const files = [
   'server/run.cmd',
   'server/Dockerfile',
   'server/docker-compose.yml',
+  'server/docker-compose.build.yml',
   'server/docker-entrypoint.sh',
   'server/.dockerignore',
   'server/pterodactyl-egg.json',

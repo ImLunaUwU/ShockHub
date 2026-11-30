@@ -13,6 +13,12 @@ ShockHub is a sleek desktop shock-control hub built for speed, style, and chaos-
 - **Windows + Linux**: installer for Windows, AppImage and `.deb` for Linux
 - **Clean dark UI**: minimal clutter, fast workflows, readable debug tooling
 
+## What's New in 0.2.1
+
+- **Offload to a server**: a checkbox in Voice Triggers sends live audio to a speech server on this PC, your LAN, or a hosted box. The server uses the engine you already picked (Whisper or Vosk). Audio capture and phrase matching stay in ShockHub
+- **Fallback**: if the server is unreachable, optionally keep going with the same engine locally
+- **Speech server**: Windows and Linux, Docker Compose, and a Pterodactyl / Pelican egg
+
 ## What's New in 0.2.0
 
 - **Voice Triggers**: offline speech-to-text that fires actions when your phrases are heard, in its own tab
@@ -47,6 +53,7 @@ Its own **Voice Triggers** tab. Speech recognition runs locally, so nothing is s
 - **Engine** (pick one):
   - **Whisper** (default): whisper.cpp with the `base.en` model, running on CPU; much better with accents and busy audio, uses more CPU while people talk
   - **Vosk**: lightweight fallback for weaker PCs. If Whisper fails to start, switch to Vosk
+- **Offload voice processing to server** (checkbox): send audio to a ShockHub speech server in real time. Enter a host and port (`192.168.1.10:47832`), or `ws://` / `wss://` for a hosted box. The server uses the engine selected above. Test the connection from the same tab. If the server is down, you can fall back to local recognition
 - **Matching** (global, with an optional per-phrase override):
   - `Exact`: word for word
   - `Strict`: small slips like `good gurl`
@@ -99,6 +106,30 @@ Run `ShockHub-<version> Setup.exe`. The installer isn't code-signed, so SmartScr
 - **AppImage**: `chmod +x ShockHub-<version>-x64.AppImage` and run it (needs FUSE; otherwise run it with `--appimage-extract-and-run`)
 - **Debian/Ubuntu**: `sudo apt install ./shockhub_<version>_amd64.deb`
 
+
+## Speech server with Docker / Portainer
+
+The speech server is published as [`ghcr.io/imlunauwu/shockhub-speech`](https://github.com/ImLunaUwU/ShockHub/pkgs/container/shockhub-speech). Whisper and Vosk models are baked in, so the container is ready on first start.
+
+In [Portainer](https://www.portainer.io/), add a new stack and paste `server/docker-compose.yml` (the same file is attached to the GitHub release). Set a `SHOCKHUB_TOKEN` environment variable to a long random secret. The stack publishes port 47832.
+
+From a shell:
+
+```bash
+export SHOCKHUB_TOKEN=pick-a-long-random-token
+docker compose -f server/docker-compose.yml up -d
+```
+
+Or without Compose:
+
+```bash
+docker run --restart unless-stopped -p 47832:47832 -e SHOCKHUB_TOKEN=pick-a-long-random-token ghcr.io/imlunauwu/shockhub-speech:0.2.1
+```
+
+Then in ShockHub, open Voice Triggers, tick **Offload voice processing to server**, set the address to `YOUR_HOST:47832`, paste the same token, and hit Test connection.
+
+A token is required when the server is reachable from the network. To use this over the internet, put TLS in front and use `wss://your.domain` in the app. Do not expose an anonymous server to the internet.
+
 ## Platform Notes & Requirements
 
 ### Voice triggers on Windows
@@ -118,7 +149,8 @@ Run `ShockHub-<version> Setup.exe`. The installer isn't code-signed, so SmartScr
 ### Recognition tips
 
 - Both bundled models are English. Whisper handles slang and accents far better than Vosk, but made-up words may still come out as something else; fuzzy matching helps with near-misses
-- Whisper listens in short rolling windows, so a phrase usually fires within about a second of being said; on slow CPUs switch to Vosk
+- Whisper listens in short rolling windows, so a phrase usually fires within about a second of being said; on a slow PC switch to Vosk, or offload to a speech server
+- A remote server only does speech-to-text. Matching, cooldowns and trigger actions still run in the app
 - Short phrases that are said clearly work best. Background music or several people talking at once lowers accuracy, so picking just the app you care about helps a lot
 - Use a cooldown so one sentence doesn't fire twice
 
@@ -131,9 +163,10 @@ npm run lint
 npm test
 npm run make:win     # Windows installer (on Linux this needs wine + mono)
 npm run make:linux   # AppImage + .deb
+npm run server       # speech server (see server/README.md)
 ```
 
-The speech models (`models/`, ~40 MB Vosk + ~78 MB Whisper) and the whisper.cpp binaries (`whisper/`) aren't stored in git; `npm run fetch-model` downloads them and they're bundled into every build.
+The speech models (`models/`, ~40 MB Vosk + ~78 MB Whisper) and the whisper.cpp binaries (`whisper/`) aren't stored in git; `npm run fetch-model` downloads them and they're bundled into every app build. The standalone speech-server zip includes those same files, so a first start does not need a download. The Docker image (`ghcr.io/imlunauwu/shockhub-speech`) bakes the models and Vosk in. Docker Compose and a Pterodactyl / Pelican egg live in `server/`.
 
 ## Where Your Data Lives
 

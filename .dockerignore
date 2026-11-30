@@ -1,0 +1,7 @@
+node_modules
+out
+.git
+.github
+test
+whisper/win32-x64
+*.log
