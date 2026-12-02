@@ -13,6 +13,13 @@ ShockHub is a sleek desktop shock-control hub built for speed, style, and chaos-
 - **Windows + Linux**: installer for Windows, AppImage and `.deb` for Linux
 - **Clean dark UI**: minimal clutter, fast workflows, readable debug tooling
 
+## What's New in 0.2.2
+
+- **Speech server crash fix**: a misaligned audio frame no longer takes the server down
+- **One transcript per utterance**: apps with several audio processes (Medal is a common one) are mixed into a single recognizer, so you don't get the same line or the same trigger twice
+- **Live transcript in offload mode**: partial text shows while someone is talking again
+- **Clearer offload wording**: the app now says audio is sent to your speech server, not that it stays on this PC
+
 ## What's New in 0.2.1
 
 - **Offload to a server**: a checkbox in Voice Triggers sends live audio to a speech server on this PC, your LAN, or a hosted box. The server uses the engine you already picked (Whisper or Vosk). Audio capture and phrase matching stay in ShockHub
@@ -109,7 +116,7 @@ Run `ShockHub-<version> Setup.exe`. The installer isn't code-signed, so SmartScr
 
 ## Speech server with Docker / Portainer
 
-The speech server is published as [`ghcr.io/imlunauwu/shockhub-speech`](https://github.com/ImLunaUwU/ShockHub/pkgs/container/shockhub-speech). Whisper and Vosk models are baked in, so the container is ready on first start.
+The speech server is published as [`ghcr.io/imlunauwu/shockhub-speech`](https://github.com/ImLunaUwU/ShockHub/pkgs/container/shockhub-speech). Whisper and Vosk models are baked in, so the container is ready on first start. If you already run 0.2.1, switch the image tag to `0.2.2` (or `latest`) and recreate the stack.
 
 In [Portainer](https://www.portainer.io/), add a new stack and paste `server/docker-compose.yml` (the same file is attached to the GitHub release). Set a `SHOCKHUB_TOKEN` environment variable to a long random secret. The stack publishes port 47832.
 
@@ -123,7 +130,7 @@ docker compose -f server/docker-compose.yml up -d
 Or without Compose:
 
 ```bash
-docker run --restart unless-stopped -p 47832:47832 -e SHOCKHUB_TOKEN=pick-a-long-random-token ghcr.io/imlunauwu/shockhub-speech:0.2.1
+docker run --restart unless-stopped -p 47832:47832 -e SHOCKHUB_TOKEN=pick-a-long-random-token ghcr.io/imlunauwu/shockhub-speech:0.2.2
 ```
 
 Then in ShockHub, open Voice Triggers, tick **Offload voice processing to server**, set the address to `YOUR_HOST:47832`, paste the same token, and hit Test connection.

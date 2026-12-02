@@ -29,7 +29,7 @@ Then in ShockHub, open Voice Triggers, tick **Offload voice processing to server
 
 ## Docker / Portainer
 
-The published image is `ghcr.io/imlunauwu/shockhub-speech:0.2.1`. It bakes in both models, the Linux whisper.cpp binaries, and Vosk, so the container is ready on first start.
+The published image is `ghcr.io/imlunauwu/shockhub-speech:0.2.2`. It bakes in both models, the Linux whisper.cpp binaries, and Vosk, so the container is ready on first start.
 
 In Portainer, add a new stack and paste `server/docker-compose.yml`. Set `SHOCKHUB_TOKEN` to a long random secret. The stack publishes port 47832.
 
